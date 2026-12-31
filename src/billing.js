@@ -226,11 +226,11 @@ function inferProductIdFromKeyOrBenefit(keyNormalized, benefitId) {
       }
     }
   }
-  // 2. Key prefix fallback (e.g. YEOBAEK-PATA-..., YEOBAEK-PATB-..., YEOBAEK-PATC-..., YEOBAEK-PLUS-...)
-  if (keyNormalized.startsWith('YEOBAEK-PATA-')) return 'patent-a';
-  if (keyNormalized.startsWith('YEOBAEK-PATB-')) return 'patent-b';
-  if (keyNormalized.startsWith('YEOBAEK-PATC-')) return 'patent-c';
-  if (keyNormalized.startsWith('YEOBAEK-PLUS-') || keyNormalized === 'YEOBAEK-OPEN-2026') return 'plus';
+  // 2. Key prefix fallback (matches with or without separator after prefix)
+  if (keyNormalized.startsWith('YEOBAEK-PATA')) return 'patent-a';
+  if (keyNormalized.startsWith('YEOBAEK-PATB')) return 'patent-b';
+  if (keyNormalized.startsWith('YEOBAEK-PATC')) return 'patent-c';
+  if (keyNormalized.startsWith('YEOBAEK-PLUS') || keyNormalized === 'YEOBAEK-OPEN-2026') return 'plus';
   return null;
 }
 

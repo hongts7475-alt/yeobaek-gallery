@@ -1,31 +1,26 @@
-// Polar.sh 결제 & 실시간 라이선스 키 연동 설정 파일
-// Polar 대시보드(https://polar.sh 또는 테스트용 https://sandbox.polar.sh)에서
-// 상품 4개와 License Key Benefit을 만든 뒤 아래 값만 채워 넣으면 실결제가 즉시 작동합니다.
-
+// Polar.sh 실결제 & 실시간 라이선스 키 연동 설정 (Live)
 export const POLAR_CONFIG = {
-  // true: https://sandbox-api.polar.sh (테스트 결제용)
-  // false: https://api.polar.sh (실제 라이브 결제용)
   sandbox: false,
 
-  // Polar 대시보드 → Settings → General → Organization ID (공개 식별자, 프론트엔드 노출 안전)
-  organizationId: '',
+  // Polar Organization ID (공개 식별자)
+  organizationId: '4e855906-2a79-4e3c-ae1b-4d2fc94cad7a',
 
-  // 각 상품별 Polar Checkout Link 및 License Key Benefit ID
+  // 상품별 Polar Checkout Link (라이선스 키는 YEOBAEK-PATA/PATB/PATC/PLUS prefix로 자동 매핑)
   products: {
     'patent-a': {
-      checkoutUrl: '', // 예: 'https://buy.polar.sh/polar_cl_xxxxxxxx'
-      benefitId: '',   // 예: '32a8eda4-56cf-4a94-8228-792d324a519e'
+      checkoutUrl: 'https://buy.polar.sh/polar_cl_6tYCE3Locz7zfEp147hBeLic3hPBCJhOIyCTK2golSm',
+      benefitId: '',
     },
     'patent-b': {
-      checkoutUrl: '',
+      checkoutUrl: 'https://buy.polar.sh/polar_cl_NogL3x6ALNJHKpQssx1c7hkvCJDRymltLDGaf2ELCH5',
       benefitId: '',
     },
     'patent-c': {
-      checkoutUrl: '',
+      checkoutUrl: 'https://buy.polar.sh/polar_cl_2ya2bNHX0ArazgXAm5Ahk1FuSPQwU8B2DZp5J3Zk2cg',
       benefitId: '',
     },
     plus: {
-      checkoutUrl: '',
+      checkoutUrl: 'https://buy.polar.sh/polar_cl_1tUYZk1mBvBwxGpmZD9wZt2dOQZr0ujijUePs1alfhq',
       benefitId: '',
     },
   },
