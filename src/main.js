@@ -1,13 +1,16 @@
 // App controller for 여백 (YEOBAEK)
 import {
-  PLAN_INFO,
-  activatePro,
-  getEntitlement,
+  PRODUCTS,
+  activateAllProductsForDemo,
+  activateProduct,
+  getOwnedProductIds,
+  hasProduct,
   isFeatureLocked,
   isProUser,
-  resetToFreeTier,
-  startExternalCheckout,
-  validateLicenseKeyFormat,
+  resetAllEntitlements,
+  resolveLicenseKey,
+  revokeProduct,
+  startProductCheckout,
 } from './billing.js';
 import {
   deleteMemory,
@@ -19,8 +22,14 @@ import {
   saveAlbum,
   saveMemory,
 } from './db.js';
+import {
+  decryptSecretNote,
+  embedMemoryIntoPngBlob,
+  extractMemoryFromPngFile,
+  verifyMemorySeal,
+} from './patentEngine.js';
 import { getDefaultEditState } from './presets.js';
-import { exportMemoryPng, renderMemoryPreview } from './renderer.js';
+import { exportMemoryPng, exportSmartPatentPng, renderMemoryPreview } from './renderer.js';
 import { mountCameraView } from './views/camera.js';
 import { mountEditorView } from './views/editor.js';
 import { renderGalleryView } from './views/gallery.js';
@@ -42,6 +51,9 @@ const state = {
   pwaIsStandalone: false,
   pwaIsIos: false,
   isPro: isProUser(),
+  ownedProducts: getOwnedProductIds(),
+  decryptedNotes: {}, // transient in-memory decrypted vault text keyed by memory.id
+  sealStatus: {}, // transient SHA-256 verification status keyed by memory.id
 };
 
 let deferredInstallPrompt = null;
@@ -198,6 +210,32 @@ function openAlbumCreatorModal() {
 
 async function handleFileSelected(file) {
   try {
+    // 1. Check Patent A Smart PNG binary chunk (`yBKc`) inside uploaded PNG files!
+    if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
+      const extracted = await extractMemoryFromPngFile(file);
+      if (extracted) {
+        if (!hasProduct('patent-a')) {
+          openStoreModal('patent-a', 'Smart PNG 레이어·원본 복원 (특허 A)');
+          return;
+        }
+        const mem = {
+          ...extracted,
+          id: `mem-${Date.now().toString(36)}`,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        mem.previewImage = await renderMemoryPreview(mem, 0.62);
+        await saveMemory(mem);
+        state.memories = await getAllMemories();
+        state.selectedMemoryId = mem.id;
+        state.compareOriginal = false;
+        state.view = 'gallery';
+        render();
+        showToast('✨ Smart PNG(특허 A)에서 원본 사진과 결합 레이어를 복원했어요!');
+        return;
+      }
+    }
+
     if (file.name.endsWith('.json') || file.type === 'application/json') {
       const imported = await parseMemoryPackageFile(file);
       const mem = {
@@ -255,7 +293,16 @@ function render() {
         render();
       },
       onToast: showToast,
-      onOpenPaywall: (reason) => openPaywallModal(reason),
+      onOpenStore: (productId, reason) => openStoreModal(productId, reason),
+      onExportSmartPng: async (draft) => {
+        if (!hasProduct('patent-a')) {
+          openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · ₩9,900)');
+          return;
+        }
+        showToast('특허 A: 레이어가 내장된 Smart PNG를 인코딩 중...');
+        await exportSmartPatentPng(draft, embedMemoryIntoPngBlob);
+        showToast('Smart PNG 저장 완료! 이 PNG를 다시 열면 레이어가 살아납니다 ✦');
+      },
       onExportPng: async (draft) => {
         const pro = isProUser();
         showToast(pro ? '초고화질(2x) PNG를 생성하고 있어요...' : '기본 해상도 PNG를 생성하고 있어요...');
@@ -303,7 +350,7 @@ function render() {
     onFileSelected: handleFileSelected,
     onOpenCamera: openCamera,
     onInstallApp: handleInstallApp,
-    onOpenPaywall: (reason) => openPaywallModal(reason),
+    onOpenStore: (productId = 'patent-a', reason = '') => openStoreModal(productId, reason),
     onSelectAlbum: (albumId) => {
       state.activeAlbumId = albumId;
       render();
@@ -330,9 +377,13 @@ function render() {
       state.memories = await getAllMemories();
       render();
     },
-    onOpenMemory: (id) => {
+    onOpenMemory: async (id) => {
       state.selectedMemoryId = id;
       state.compareOriginal = false;
+      const mem = state.memories.find((item) => item.id === id);
+      if (mem?.seal?.hash) {
+        state.sealStatus[id] = await verifyMemorySeal(mem);
+      }
       render();
     },
     onCloseMemory: () => {
@@ -348,6 +399,15 @@ function render() {
       const m = state.memories.find((item) => item.id === id);
       if (m) openEditor(m);
     },
+    onExportSmartPng: async (memory) => {
+      if (!hasProduct('patent-a')) {
+        openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · ₩9,900)');
+        return;
+      }
+      showToast('특허 A: PNG 내부에 원본과 레이어를 바이너리 결합 중...');
+      await exportSmartPatentPng(memory, embedMemoryIntoPngBlob);
+      showToast('Smart PNG 저장 완료! 다시 불러오면 원본·레이어가 복원됩니다 ✦');
+    },
     onExportPng: async (memory) => {
       const pro = isProUser();
       showToast(pro ? '초고화질(2x) PNG 이미지를 만드는 중...' : '기본 해상도 PNG 이미지를 만드는 중...');
@@ -356,11 +416,25 @@ function render() {
     },
     onExportPackage: (memory) => {
       if (isFeatureLocked('packageExport')) {
-        openPaywallModal('원본+레이어 추억 패키지(.yeobaek) 백업');
+        openStoreModal('plus', '추억 패키지(.yeobaek) 백업');
         return;
       }
       exportMemoryPackage(memory);
       showToast('원본+레이어 결합 패키지(.yeobaek.json)를 저장했어요.');
+    },
+    onDecryptVault: async (memory, password) => {
+      try {
+        const plain = await decryptSecretNote(memory.vault, password);
+        state.decryptedNotes[memory.id] = plain;
+        render();
+        showToast('특허 C: AES-256 비밀 일기를 복호화했어요 🔓');
+      } catch (err) {
+        showToast(err.message || '비밀번호가 일치하지 않습니다.');
+      }
+    },
+    onLockVaultView: (memoryId) => {
+      delete state.decryptedNotes[memoryId];
+      render();
     },
     onDeleteMemory: async (id) => {
       const ok = window.confirm('이 추억을 갤러리에서 삭제할까요?');
@@ -382,128 +456,185 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-function openPaywallModal(triggerReason = '') {
+function refreshEntitlementState() {
+  state.isPro = isProUser();
+  state.ownedProducts = getOwnedProductIds();
+}
+
+function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
   const existing = document.querySelector('.paywall-backdrop');
   if (existing) existing.remove();
 
-  const ent = getEntitlement();
-  const pro = ent.tier === 'plus';
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop paywall-backdrop';
 
-  if (pro) {
-    const activatedDate = ent.activatedAt ? ent.activatedAt.slice(0, 10) : '';
+  const renderStoreContent = () => {
+    const owned = new Set(getOwnedProductIds());
+    // Put focused product first for immediate clarity
+    const ordered = [...PRODUCTS].sort((a, b) =>
+      a.id === focusProductId ? -1 : b.id === focusProductId ? 1 : 0
+    );
+
     backdrop.innerHTML = `
-      <div class="mini-modal paywall-modal">
-        <div class="paywall-badge is-active">✦ YEOBAEK PLUS 활성화됨</div>
-        <h3>여백 플러스를 평생 소장 중입니다</h3>
-        <p class="mini-modal-sub">
-          모든 프리미엄 프레임, 다이어리 배경, 스티커, 필름 톤, 2x 초고화질 무손실 PNG 저장과 추억 패키지 백업을 자유롭게 사용하실 수 있습니다.
-        </p>
-        <div class="license-meta-box">
-          <div><span>플랜</span><strong>${PLAN_INFO.name}</strong></div>
-          <div><span>활성화 방식</span><strong>${ent.method === 'license' ? `라이선스 (${ent.licenseKey})` : '체험/결제 활성화'}</strong></div>
-          ${activatedDate ? `<div><span>활성화 일자</span><strong>${activatedDate}</strong></div>` : ''}
-        </div>
-        <div class="mini-modal-actions" style="justify-content:space-between">
-          <button type="button" class="btn btn-ghost danger" data-reset-free>무료 모드로 테스트 전환</button>
-          <button type="button" class="btn btn-primary" data-close>확인</button>
-        </div>
-      </div>
-    `;
-  } else {
-    backdrop.innerHTML = `
-      <div class="mini-modal paywall-modal">
+      <div class="mini-modal store-modal">
         <div class="paywall-head">
-          <div class="paywall-badge">✦ YEOBAEK PLUS · 출시 특가</div>
+          <div>
+            <div class="paywall-badge">✦ YEOBAEK STORE · 개별 평생소장</div>
+            <h3 style="margin:6px 0 0">여백 특허 모듈 & 플러스 스토어</h3>
+          </div>
           <button type="button" class="icon-btn" data-close aria-label="닫기">×</button>
         </div>
-        <h3>여백 플러스 평생 소장</h3>
+
         ${
           triggerReason
-            ? `<p class="paywall-reason">선택하신 <strong>${triggerReason}</strong> 기능은 여백 플러스에서 사용할 수 있어요.</p>`
-            : `<p class="mini-modal-sub">구독 부담 없이 커피 한 잔 가격으로 모든 감성 꾸미기와 초고화질 저장을 평생 소장하세요.</p>`
+            ? `<p class="paywall-reason">선택하신 <strong>${triggerReason}</strong> 기능은 해당 모듈 구매 후 바로 사용할 수 있어요.</p>`
+            : `<p class="mini-modal-sub">필요한 특허 기능만 골라 개별로 평생 소장하세요. (특허 A·B·C 각 ₩9,900)</p>`
         }
 
-        <div class="price-box">
-          <div class="price-main">
-            <span class="price-strike">₩${PLAN_INFO.regularPriceKrw.toLocaleString()}</span>
-            <strong class="price-now">₩${PLAN_INFO.launchPriceKrw.toLocaleString()}</strong>
-            <span class="price-once">일회성 · 평생 소장</span>
-          </div>
-          <span class="price-usd">해외 ${PLAN_INFO.priceUsd}</span>
+        <div class="store-grid">
+          ${ordered
+            .map((p) => {
+              const isOwned = owned.has(p.id);
+              const isFocused = p.id === focusProductId;
+              return `
+                <div class="store-card ${isFocused ? 'is-focused' : ''} ${isOwned ? 'is-owned' : ''}">
+                  <div class="store-card-top">
+                    <span class="store-pill ${p.id.startsWith('patent') ? 'is-patent' : ''}">${p.badge}</span>
+                    ${isOwned ? `<span class="owned-chip">✓ 소장 중</span>` : ''}
+                  </div>
+                  <h4 class="store-card-title">${p.name}</h4>
+                  <p class="store-card-tagline">${p.tagline}</p>
+
+                  <div class="store-price-row">
+                    ${p.regularPriceKrw ? `<span class="price-strike">₩${p.regularPriceKrw.toLocaleString()}</span>` : ''}
+                    <strong class="store-price">₩${p.priceKrw.toLocaleString()}</strong>
+                    <span class="price-once">평생 소장 (${p.priceUsd})</span>
+                  </div>
+
+                  <ul class="perk-list compact">
+                    ${p.perks.map((item) => `<li><span>✦</span><span>${item}</span></li>`).join('')}
+                  </ul>
+
+                  <div class="store-card-actions">
+                    ${
+                      isOwned
+                        ? `
+                          <button type="button" class="btn btn-soft btn-sm btn-full" data-revoke="${p.id}">
+                            무료로 잠금 테스트
+                          </button>
+                        `
+                        : `
+                          <button type="button" class="btn btn-primary btn-sm btn-full" data-buy="${p.id}">
+                            ₩${p.priceKrw.toLocaleString()} 구매하기
+                          </button>
+                          <button type="button" class="btn btn-soft btn-sm btn-full" data-demo="${p.id}">
+                            데모 체험 열기 (${p.demoKey})
+                          </button>
+                        `
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
         </div>
 
-        <ul class="perk-list">
-          ${PLAN_INFO.perks.map((p) => `<li><span>✦</span><span>${p}</span></li>`).join('')}
-        </ul>
-
-        <div class="paywall-cta-stack">
-          <button type="button" class="btn btn-primary btn-full" data-checkout>
-            <span>₩${PLAN_INFO.launchPriceKrw.toLocaleString()} 평생 소장 시작하기</span>
-          </button>
-          <button type="button" class="btn btn-soft btn-full" data-demo-unlock>
-            <span>테스트용 즉시 잠금 해제 (데모 체험)</span>
-          </button>
-        </div>
-
-        <div class="license-divider"><span>이미 구매한 라이선스 키가 있나요?</span></div>
+        <div class="license-divider"><span>라이선스 키로 개별 모듈 인증</span></div>
         <div class="license-input-row">
-          <input type="text" class="diary-input" id="license-key-input" placeholder="YEOBAEK-OPEN-2026" />
+          <input type="text" class="diary-input" id="license-key-input" placeholder="예: YEOBAEK-PATA-2026 / PATB / PATC / OPEN" />
           <button type="button" class="btn btn-soft btn-sm" data-verify-key>인증</button>
         </div>
-        <p class="license-hint">실서비스 연결 시 <code>src/billing.js</code>의 <code>checkoutUrl</code>에 토스페이먼츠/포트원/Stripe 결제 링크를 넣으면 바로 결제창이 열립니다.</p>
+
+        <div class="store-footer-bar">
+          <button type="button" class="link-btn" data-demo-all>테스트: 전체 4개 상품 한 번에 열기</button>
+          <button type="button" class="link-btn danger-link" data-reset-all>모두 무료 상태로 초기화</button>
+        </div>
       </div>
     `;
-  }
 
-  document.body.appendChild(backdrop);
+    backdrop.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+
+    backdrop.querySelectorAll('[data-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.buy;
+        const prod = PRODUCTS.find((x) => x.id === pid);
+        const opened = startProductCheckout(pid);
+        if (opened) {
+          showToast(`${prod.shortName} 결제 페이지로 이동했어요.`);
+          return;
+        }
+        activateProduct(pid, { method: 'checkout-preview' });
+        refreshEntitlementState();
+        renderStoreContent();
+        render();
+        showToast(`[프리뷰] ${prod.name} (₩${prod.priceKrw.toLocaleString()}) 활성화 완료 ✦`);
+      });
+    });
+
+    backdrop.querySelectorAll('[data-demo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.demo;
+        const prod = PRODUCTS.find((x) => x.id === pid);
+        activateProduct(pid, { method: 'demo', licenseKey: prod.demoKey });
+        refreshEntitlementState();
+        renderStoreContent();
+        render();
+        showToast(`${prod.shortName} 체험 모드가 열렸어요 ✦`);
+      });
+    });
+
+    backdrop.querySelectorAll('[data-revoke]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.revoke;
+        const prod = PRODUCTS.find((x) => x.id === pid);
+        revokeProduct(pid);
+        refreshEntitlementState();
+        renderStoreContent();
+        render();
+        showToast(`${prod.shortName} 잠금 상태로 전환했어요.`);
+      });
+    });
+
+    backdrop.querySelector('[data-verify-key]')?.addEventListener('click', () => {
+      const input = backdrop.querySelector('#license-key-input');
+      const res = resolveLicenseKey(input?.value);
+      if (!res.valid) {
+        showToast('키 형식을 확인해 주세요 (예: YEOBAEK-PATA-2026)');
+        input?.focus();
+        return;
+      }
+      const prod = PRODUCTS.find((x) => x.id === res.productId);
+      activateProduct(res.productId, { method: 'license', licenseKey: res.normalized });
+      refreshEntitlementState();
+      renderStoreContent();
+      render();
+      showToast(`라이선스 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`);
+    });
+
+    backdrop.querySelector('[data-demo-all]')?.addEventListener('click', () => {
+      activateAllProductsForDemo();
+      refreshEntitlementState();
+      renderStoreContent();
+      render();
+      showToast('특허 A·B·C + 여백 플러스 전체 4개 상품이 체험 활성화되었어요 ✦');
+    });
+
+    backdrop.querySelector('[data-reset-all]')?.addEventListener('click', () => {
+      resetAllEntitlements();
+      refreshEntitlementState();
+      renderStoreContent();
+      render();
+      showToast('모든 상품을 무료(잠금) 상태로 초기화했어요.');
+    });
+  };
 
   const close = () => backdrop.remove();
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) close();
   });
-  backdrop.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
 
-  const onEntitlementChanged = (toastMsg) => {
-    state.isPro = isProUser();
-    close();
-    render();
-    showToast(toastMsg);
-  };
-
-  backdrop.querySelector('[data-reset-free]')?.addEventListener('click', () => {
-    resetToFreeTier();
-    onEntitlementChanged('무료(Free) 모드로 전환했어요. 잠금 상태를 테스트해 보세요.');
-  });
-
-  backdrop.querySelector('[data-checkout]')?.addEventListener('click', () => {
-    const opened = startExternalCheckout();
-    if (opened) {
-      showToast('결제 페이지로 이동했어요. 결제 완료 후 라이선스 키를 입력해 주세요.');
-      return;
-    }
-    // No live PG checkoutUrl configured yet -> guide user or unlock demo cleanly
-    activatePro({ method: 'checkout-preview' });
-    onEntitlementChanged('결제 연동 전 프리뷰 모드: 여백 플러스가 활성화되었어요 ✦');
-  });
-
-  backdrop.querySelector('[data-demo-unlock]')?.addEventListener('click', () => {
-    activatePro({ method: 'demo' });
-    onEntitlementChanged('여백 플러스 체험 모드가 활성화되었어요! 모든 기능이 열렸습니다 ✦');
-  });
-
-  backdrop.querySelector('[data-verify-key]')?.addEventListener('click', () => {
-    const input = backdrop.querySelector('#license-key-input');
-    const { valid, normalized } = validateLicenseKeyFormat(input?.value);
-    if (!valid) {
-      showToast('올바른 키 형식이 아닙니다 (예: YEOBAEK-OPEN-2026)');
-      input?.focus();
-      return;
-    }
-    activatePro({ method: 'license', licenseKey: normalized });
-    onEntitlementChanged('라이선스 인증 완료! 여백 플러스가 활성화되었어요 ✦');
-  });
+  document.body.appendChild(backdrop);
+  renderStoreContent();
 }
 
 function openInstallGuideModal() {

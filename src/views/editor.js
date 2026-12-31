@@ -1,6 +1,11 @@
 // Interactive Photo + Text + Background + Sticker + Light RAW Touch Studio
-import { isFeatureLocked, isProUser } from '../billing.js';
+import { hasProduct, isFeatureLocked, isProUser } from '../billing.js';
 import { icons } from '../icons.js';
+import {
+  analyzePhotoForAutoLayout,
+  createMemorySeal,
+  encryptSecretNote,
+} from '../patentEngine.js';
 import {
   ASPECT_RATIOS,
   BACKGROUNDS,
@@ -35,6 +40,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
     selected: null, // { type: 'text' | 'sticker', id: string }
     showOriginal: false,
     saving: false,
+    lastAutoReport: null,
   };
 
   let dragState = null;
@@ -270,6 +276,65 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
     renderControlsPanel();
   }
 
+  async function runPatentBAutoLayout() {
+    if (!hasProduct('patent-b')) {
+      callbacks.onOpenStore?.('patent-b', '여백·색감 자동 배치 엔진 (특허 B · ₩9,900)');
+      return;
+    }
+    try {
+      const report = await analyzePhotoForAutoLayout(draft.rawImage);
+      const rec = report.recommended;
+      draft.edit.frameStyle = rec.frameStyle;
+      draft.edit.backgroundId = rec.backgroundId;
+      draft.edit.filmPreset = rec.filmPreset;
+      const preset = FILM_PRESETS.find((p) => p.id === rec.filmPreset);
+      if (preset) draft.edit.adjustments = { ...preset.values };
+
+      // Adjust or add harmonious caption & non-overlapping date stamp
+      const existingTexts = draft.edit.texts || [];
+      if (existingTexts.length === 0) {
+        draft.edit.texts = [
+          {
+            id: uid('txt'),
+            content: draft.title || '기억하고 싶은 순간',
+            x: 0.5,
+            y: rec.captionY,
+            fontId: 'nanum-pen',
+            fontSize: 44,
+            color: rec.inkColor,
+            style: 'plain',
+            rotation: -0.6,
+            align: 'center',
+          },
+          {
+            id: uid('txt'),
+            content: `'${String(draft.date || '2026-12-31').slice(2).replace(/-/g, ' ')}`,
+            x: rec.stampX,
+            y: rec.stampY,
+            fontId: 'noto',
+            fontSize: 22,
+            color: rec.stampColor,
+            style: 'stamp',
+            rotation: 0,
+            align: 'right',
+          },
+        ];
+      } else {
+        existingTexts[0].color = rec.inkColor;
+        existingTexts[0].y = rec.captionY;
+      }
+
+      ui.lastAutoReport = report;
+      await paintBaseCanvas();
+      syncOverlayLayer();
+      renderControlsPanel();
+      callbacks.onToast(`특허 B 적용: ${report.moodLabel} · ${report.zoneLabel} 배치 완료 ✦`);
+    } catch (err) {
+      console.error(err);
+      callbacks.onToast('사진 분석 중 오류가 발생했어요.');
+    }
+  }
+
   function applyAutoEnhance() {
     // Subtle natural RAW lift: slightly brighter, warm-balanced, crisp contrast
     draft.edit.filmPreset = 'custom';
@@ -293,7 +358,28 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
     if (!panel) return;
 
     if (ui.activeTab === 'frame') {
+      const hasPatB = hasProduct('patent-b');
       panel.innerHTML = `
+        <div class="ctrl-group">
+          <div class="patent-action-box">
+            <div class="patent-action-text">
+              <strong>✨ 특허 B · 여백·색감 자동 배치</strong>
+              <span>사진의 주조색과 피사체 밀도를 분석해 배경·프레임·텍스트 위치를 원클릭 최적화합니다.</span>
+            </div>
+            <button class="btn ${hasPatB ? 'btn-primary' : 'btn-pro'} btn-sm btn-full" data-action="patent-b-auto">
+              <span>${hasPatB ? '지금 자동 분석 & 배치 실행' : '특허 B 자동 배치 · ₩9,900'}</span>
+            </button>
+            ${
+              ui.lastAutoReport
+                ? `<div class="auto-report-pill">
+                     <span class="dominant-swatch" style="background:${ui.lastAutoReport.dominantHex}"></span>
+                     <span>${escapeHtml(ui.lastAutoReport.moodLabel)} · ${escapeHtml(ui.lastAutoReport.zoneLabel)}</span>
+                   </div>`
+                : ''
+            }
+          </div>
+        </div>
+
         <div class="ctrl-group">
           <div class="ctrl-label">비율</div>
           <div class="chip-row">
@@ -371,6 +457,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         </div>
       `;
 
+      panel.querySelector('[data-action="patent-b-auto"]')?.addEventListener('click', runPatentBAutoLayout);
       panel.querySelectorAll('[data-set-ratio]').forEach((btn) => {
         btn.addEventListener('click', () => {
           draft.edit.aspectRatio = btn.dataset.setRatio;
@@ -385,7 +472,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           const id = btn.dataset.setFrame;
           if (isFeatureLocked('frame', id)) {
             const f = FRAME_STYLES.find((x) => x.id === id);
-            callbacks.onOpenPaywall?.(`'${f?.name || '프리미엄'}' 프레임`);
+            callbacks.onOpenStore?.('plus', `'${f?.name || '프리미엄'}' 프레임`);
             return;
           }
           draft.edit.frameStyle = id;
@@ -398,7 +485,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           const id = btn.dataset.setBg;
           if (isFeatureLocked('background', id)) {
             const b = BACKGROUNDS.find((x) => x.id === id);
-            callbacks.onOpenPaywall?.(`'${b?.name || '프리미엄'}' 감성 배경`);
+            callbacks.onOpenStore?.('plus', `'${b?.name || '프리미엄'}' 감성 배경`);
             return;
           }
           draft.edit.backgroundId = id;
@@ -567,7 +654,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
             const id = btn.dataset.textFont;
             if (isFeatureLocked('font', id)) {
               const f = FONTS.find((x) => x.id === id);
-              callbacks.onOpenPaywall?.(`'${f?.name || '프리미엄'}' 폰트`);
+              callbacks.onOpenStore?.('plus', `'${f?.name || '프리미엄'}' 폰트`);
               return;
             }
             selText.fontId = id;
@@ -669,7 +756,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           const id = btn.dataset.addSticker;
           if (isFeatureLocked('sticker', id)) {
             const s = STICKERS.find((x) => x.id === id);
-            callbacks.onOpenPaywall?.(`'${s?.name || '프리미엄'}' 스티커`);
+            callbacks.onOpenStore?.('plus', `'${s?.name || '프리미엄'}' 스티커`);
             return;
           }
           addStickerLayer(id);
@@ -763,7 +850,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
 
       panel.querySelector('[data-action="auto-enhance"]')?.addEventListener('click', () => {
         if (isFeatureLocked('autoEnhance')) {
-          callbacks.onOpenPaywall?.('원터치 자동 보정');
+          callbacks.onOpenStore?.('plus', '원터치 자동 보정');
           return;
         }
         applyAutoEnhance();
@@ -780,7 +867,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           const found = FILM_PRESETS.find((p) => p.id === id);
           if (!found) return;
           if (isFeatureLocked('film', id)) {
-            callbacks.onOpenPaywall?.(`'${found.name}' 필름 톤`);
+            callbacks.onOpenStore?.('plus', `'${found.name}' 필름 톤`);
             return;
           }
           draft.edit.filmPreset = found.id;
@@ -804,7 +891,9 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
       return;
     }
 
-    // Meta / Diary info tab
+    // Meta / Diary info + Patent C (Integrity Seal & AES-256 Secret Vault) tab
+    const hasPatC = hasProduct('patent-c');
+    const isVaultLocked = Boolean(draft.vault?.encrypted);
     panel.innerHTML = `
       <div class="ctrl-group">
         <label class="field-label">
@@ -833,9 +922,41 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           </label>
         </div>
         <label class="field-label">
-          <span>사진 뒷면 일기 메모</span>
-          <textarea class="diary-textarea" id="meta-note" rows="5" placeholder="그날의 바람, 기분, 함께했던 사람들을 자유롭게 기록해 두세요.">${escapeHtml(draft.note || '')}</textarea>
+          <span>사진 뒷면 일기 메모 ${isVaultLocked ? '<em class="inline-pro">🔒 AES-256 잠김</em>' : ''}</span>
+          <textarea class="diary-textarea" id="meta-note" rows="4" ${isVaultLocked ? 'disabled' : ''} placeholder="그날의 바람, 기분, 함께했던 사람들을 자유롭게 기록해 두세요.">${
+            isVaultLocked ? '비밀번호로 암호화된 상태입니다. 아래에서 잠금을 해제하면 수정할 수 있어요.' : escapeHtml(draft.note || '')
+          }</textarea>
         </label>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="patent-action-box">
+          <div class="patent-action-text">
+            <strong>🛡️ 특허 C · 무결성 서명 & 비밀 일기 볼트</strong>
+            <span>원본+텍스트 SHA-256 서명을 발급하거나, 일기 메모를 AES-256 비밀번호로 암호화합니다.</span>
+          </div>
+
+          <button class="btn ${hasPatC ? 'btn-soft' : 'btn-pro'} btn-sm btn-full" data-action="patent-c-seal">
+            <span>${
+              draft.seal?.shortCode
+                ? `서명 갱신 (${draft.seal.shortCode})`
+                : hasPatC
+                  ? 'SHA-256 원본 무결성 서명 발급'
+                  : '특허 C · 암호화·서명 볼트 (₩9,900)'
+            }</span>
+          </button>
+
+          ${
+            isVaultLocked
+              ? `<button class="btn btn-soft btn-sm btn-full" data-action="patent-c-clear-vault">암호화 잠금 해제 (일반 메모로)</button>`
+              : `
+                <div class="vault-encrypt-row">
+                  <input type="password" class="diary-input" id="vault-encrypt-pw" placeholder="잠금 비밀번호 (4자 이상)" />
+                  <button class="btn btn-soft btn-sm" data-action="patent-c-encrypt">🔒 잠그기</button>
+                </div>
+              `
+          }
+        </div>
       </div>
     `;
 
@@ -844,6 +965,42 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
     panel.querySelector('#meta-location')?.addEventListener('input', (e) => (draft.location = e.target.value));
     panel.querySelector('#meta-date')?.addEventListener('change', (e) => (draft.date = e.target.value));
     panel.querySelector('#meta-note')?.addEventListener('input', (e) => (draft.note = e.target.value));
+
+    panel.querySelector('[data-action="patent-c-seal"]')?.addEventListener('click', async () => {
+      if (!hasProduct('patent-c')) {
+        callbacks.onOpenStore?.('patent-c', 'SHA-256 무결성 서명 & 암호화 볼트 (특허 C · ₩9,900)');
+        return;
+      }
+      draft.seal = await createMemorySeal(draft);
+      renderControlsPanel();
+      callbacks.onToast(`SHA-256 서명 발급 완료 (${draft.seal.shortCode}) 🛡️`);
+    });
+
+    panel.querySelector('[data-action="patent-c-encrypt"]')?.addEventListener('click', async () => {
+      if (!hasProduct('patent-c')) {
+        callbacks.onOpenStore?.('patent-c', 'AES-256 비밀 일기 암호화 (특허 C · ₩9,900)');
+        return;
+      }
+      const pw = panel.querySelector('#vault-encrypt-pw')?.value || '';
+      if (!draft.note?.trim()) {
+        callbacks.onToast('먼저 암호화할 일기 메모를 입력해 주세요.');
+        return;
+      }
+      try {
+        draft.vault = await encryptSecretNote(draft.note, pw);
+        draft.note = '';
+        renderControlsPanel();
+        callbacks.onToast('일기 메모를 AES-256-GCM으로 안전하게 암호화했어요 🔒');
+      } catch (err) {
+        callbacks.onToast(err.message);
+      }
+    });
+
+    panel.querySelector('[data-action="patent-c-clear-vault"]')?.addEventListener('click', () => {
+      draft.vault = null;
+      renderControlsPanel();
+      callbacks.onToast('암호화 잠금을 해제했습니다.');
+    });
   }
 
   function updateStageAspect() {
@@ -867,6 +1024,10 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           <button class="btn btn-soft btn-sm" id="btn-compare-orig" title="원본 사진과 비교">
             <span class="ico-sm">${icons.eye}</span>
             <span>원본</span>
+          </button>
+          <button class="btn btn-pro btn-sm" data-action="export-draft-smart-png" title="특허 A: 레이어가 내장된 살아있는 Smart PNG 저장">
+            <span class="ico-sm">${icons.layers}</span>
+            <span>Smart PNG</span>
           </button>
           <button class="btn btn-soft btn-sm" data-action="export-draft-png" title="PNG 이미지로 저장">
             <span class="ico-sm">${icons.download}</span>
@@ -948,6 +1109,10 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
   container.querySelector('[data-action="cancel-edit"]')?.addEventListener('click', () => {
     cleanup();
     callbacks.onCancel();
+  });
+
+  container.querySelector('[data-action="export-draft-smart-png"]')?.addEventListener('click', () => {
+    callbacks.onExportSmartPng?.(draft);
   });
 
   container.querySelector('[data-action="export-draft-png"]')?.addEventListener('click', () => {

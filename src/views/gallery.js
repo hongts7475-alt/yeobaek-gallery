@@ -28,7 +28,11 @@ export function renderGalleryView(container, state, actions) {
     compareOriginal,
     pwaIsStandalone,
     isPro,
+    ownedProducts = [],
+    decryptedNotes = {},
+    sealStatus = {},
   } = state;
+  const hasPatentA = ownedProducts.includes('patent-a');
 
   const filtered = memories.filter((m) => {
     if (activeAlbumId !== 'all' && m.albumId !== activeAlbumId) return false;
@@ -56,8 +60,8 @@ export function renderGalleryView(container, state, actions) {
           </div>
         </div>
         <div class="header-actions">
-          <button class="btn ${isPro ? 'btn-pro-active' : 'btn-pro'}" data-action="open-paywall" title="여백 플러스 멤버십">
-            <span>${isPro ? '✦ PLUS 소장' : '✦ 플러스'}</span>
+          <button class="btn ${ownedProducts.length > 0 ? 'btn-pro-active' : 'btn-pro'}" data-action="open-store" title="여백 특허 모듈 & 플러스 스토어">
+            <span>✦ 스토어${ownedProducts.length > 0 ? ` (${ownedProducts.length})` : ''}</span>
           </button>
           ${
             !pwaIsStandalone
@@ -199,14 +203,14 @@ export function renderGalleryView(container, state, actions) {
       <footer class="gallery-footer">
         <span>여백 YEOBAEK · 사진 원본(RAW)과 텍스트·배경·스티커 레이어를 하나로 비파괴 보관합니다.</span>
         <div class="footer-links">
-          <button class="link-btn" data-action="open-paywall">${isPro ? '✦ PLUS 멤버십 관리' : '✦ 여백 플러스 (₩3,900)'}</button>
+          <button class="link-btn" data-action="open-store">✦ 특허 모듈 스토어 (A·B·C 각 ₩9,900)</button>
           <span>·</span>
           ${
             !pwaIsStandalone
               ? `<button class="link-btn" data-action="install-app">홈 화면에 앱 설치</button><span>·</span>`
               : ''
           }
-          <button class="link-btn" data-action="trigger-upload">.yeobaek 추억 패키지 불러오기</button>
+          <button class="link-btn" data-action="trigger-upload">Smart PNG / .yeobaek 불러오기</button>
         </div>
       </footer>
 
@@ -222,7 +226,19 @@ export function renderGalleryView(container, state, actions) {
       </nav>
     </div>
 
-    ${selectedMemory ? renderDetailModal(selectedMemory, albumMap.get(selectedMemory.albumId), compareOriginal, isPro) : ''}
+    ${
+      selectedMemory
+        ? renderDetailModal(
+            selectedMemory,
+            albumMap.get(selectedMemory.albumId),
+            compareOriginal,
+            isPro,
+            hasPatentA,
+            decryptedNotes[selectedMemory.id],
+            sealStatus[selectedMemory.id]
+          )
+        : ''
+    }
   `;
 
   // Wire events
@@ -244,8 +260,8 @@ export function renderGalleryView(container, state, actions) {
     btn.addEventListener('click', () => actions.onInstallApp?.());
   });
 
-  container.querySelectorAll('[data-action="open-paywall"]').forEach((btn) => {
-    btn.addEventListener('click', () => actions.onOpenPaywall?.());
+  container.querySelectorAll('[data-action="open-store"]').forEach((btn) => {
+    btn.addEventListener('click', () => actions.onOpenStore?.('patent-a', ''));
   });
 
   container.querySelectorAll('[data-album]').forEach((btn) => {
@@ -292,8 +308,23 @@ export function renderGalleryView(container, state, actions) {
     container.querySelector('[data-action="edit-memory"]')?.addEventListener('click', () => {
       actions.onEditMemory(selectedMemory.id);
     });
+    container.querySelector('[data-action="export-smart-png"]')?.addEventListener('click', () => {
+      actions.onExportSmartPng?.(selectedMemory);
+    });
     container.querySelector('[data-action="export-png"]')?.addEventListener('click', () => {
       actions.onExportPng(selectedMemory);
+    });
+    container.querySelector('[data-action="decrypt-vault"]')?.addEventListener('click', () => {
+      const pw = container.querySelector('#vault-unlock-pw')?.value || '';
+      actions.onDecryptVault?.(selectedMemory, pw);
+    });
+    container.querySelector('#vault-unlock-pw')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        actions.onDecryptVault?.(selectedMemory, e.target.value);
+      }
+    });
+    container.querySelector('[data-action="lock-vault-view"]')?.addEventListener('click', () => {
+      actions.onLockVaultView?.(selectedMemory.id);
     });
     container.querySelector('[data-action="export-pkg"]')?.addEventListener('click', () => {
       actions.onExportPackage(selectedMemory);
@@ -307,11 +338,41 @@ export function renderGalleryView(container, state, actions) {
   }
 }
 
-function renderDetailModal(m, album, compareOriginal, isPro) {
+function renderDetailModal(m, album, compareOriginal, isPro, hasPatentA, decryptedNote, sealVerify) {
   const film = FILM_PRESETS.find((f) => f.id === m.edit?.filmPreset);
   const frame = FRAME_STYLES.find((f) => f.id === m.edit?.frameStyle);
   const textCount = m.edit?.texts?.length || 0;
   const stickerCount = m.edit?.stickers?.length || 0;
+
+  let noteSectionHtml = '';
+  if (m.vault?.encrypted) {
+    if (typeof decryptedNote === 'string') {
+      noteSectionHtml = `
+        <div class="detail-diary-note is-unlocked">
+          <div class="vault-head-row">
+            <span class="vault-tag">🔓 AES-256 복호화 열람 중</span>
+            <button class="link-btn" data-action="lock-vault-view">다시 잠그기</button>
+          </div>
+          <p>${escapeHtml(decryptedNote).replace(/\n/g, '<br/>')}</p>
+        </div>
+      `;
+    } else {
+      noteSectionHtml = `
+        <div class="detail-diary-note is-vault">
+          <div class="vault-tag">🔒 특허 C · AES-256 암호화된 비밀 추억 메모</div>
+          <p class="vault-desc">비밀번호를 입력하면 사진과 결합된 비밀 일기를 복호화해 읽을 수 있어요.</p>
+          <div class="vault-unlock-row">
+            <input type="password" class="diary-input" id="vault-unlock-pw" placeholder="비밀번호 입력..." />
+            <button class="btn btn-primary btn-sm" data-action="decrypt-vault">열람</button>
+          </div>
+        </div>
+      `;
+    }
+  } else if (m.note) {
+    noteSectionHtml = `<div class="detail-diary-note"><p>${escapeHtml(m.note).replace(/\n/g, '<br/>')}</p></div>`;
+  } else {
+    noteSectionHtml = `<div class="detail-diary-note is-empty"><p>기록된 메모가 아직 없어요. '이어서 꾸미기'에서 짧은 추억 메모를 남겨보세요.</p></div>`;
+  }
 
   return `
     <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="추억 상세 보기">
@@ -344,10 +405,15 @@ function renderDetailModal(m, album, compareOriginal, isPro) {
           </div>
 
           ${
-            m.note
-              ? `<div class="detail-diary-note"><p>${escapeHtml(m.note).replace(/\n/g, '<br/>')}</p></div>`
-              : `<div class="detail-diary-note is-empty"><p>기록된 메모가 아직 없어요. '이어서 꾸미기'에서 짧은 추억 메모를 남겨보세요.</p></div>`
+            m.seal?.shortCode
+              ? `<div class="seal-status-bar ${sealVerify?.valid === false ? 'is-tampered' : 'is-valid'}">
+                   <span>🛡️ ${sealVerify?.valid === false ? '서명 불일치 (수정됨)' : 'SHA-256 원본 무결성 서명 확인'}</span>
+                   <code>${escapeHtml(m.seal.shortCode)}</code>
+                 </div>`
+              : ''
           }
+
+          ${noteSectionHtml}
 
           <div class="detail-tech-pills">
             <span class="tech-pill">프레임 · ${escapeHtml(frame?.name || '폴라로이드')}</span>
@@ -360,14 +426,18 @@ function renderDetailModal(m, album, compareOriginal, isPro) {
               <span class="ico">${icons.edit}</span>
               <span>이어서 꾸미기 (비파괴 재편집)</span>
             </button>
+            <button class="btn btn-pro btn-full" data-action="export-smart-png" title="PNG 파일 내부에 원본과 레이어를 바이너리 결합">
+              <span class="ico">${icons.layers}</span>
+              <span>살아있는 Smart PNG 저장 ${hasPatentA ? '✦' : '<em class="inline-pro">특허 A · ₩9,900</em>'}</span>
+            </button>
             <div class="detail-action-row">
               <button class="btn btn-soft" data-action="export-png">
                 <span class="ico">${icons.download}</span>
-                <span>${isPro ? '초고화질 PNG' : 'PNG 저장'}</span>
+                <span>${isPro ? '2x PNG' : 'PNG 저장'}</span>
               </button>
-              <button class="btn btn-soft" data-action="export-pkg" title="원본 사진 + 텍스트/스티커 레이어를 하나의 패키지로 백업">
+              <button class="btn btn-soft" data-action="export-pkg" title="원본 사진 + 텍스트/스티커 레이어를 JSON 패키지로 백업">
                 <span class="ico">${icons.package}</span>
-                <span>추억 패키지 ${isPro ? '' : '<em class="inline-pro">PRO</em>'}</span>
+                <span>JSON 백업 ${isPro ? '' : '<em class="inline-pro">PLUS</em>'}</span>
               </button>
             </div>
             <div class="detail-action-row subtle">

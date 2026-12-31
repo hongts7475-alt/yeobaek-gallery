@@ -564,3 +564,18 @@ export async function exportMemoryPng(memory, { isPro = true } = {}) {
   a.download = `${safeName}${isPro ? '_HD' : ''}.png`;
   a.click();
 }
+
+// [Patent A] Renders 2x PNG and embeds full editable layers + compact RAW inside standard PNG `yBKc` chunk
+export async function exportSmartPatentPng(memory, embedFn) {
+  const canvas = document.createElement('canvas');
+  await renderMemoryToCanvas(memory, canvas, 1.8);
+  const rawBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  const smartBlob = await embedFn(rawBlob, memory);
+  const url = URL.createObjectURL(smartBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  const safeName = (memory.title || 'yeobaek-memory').replace(/[^\w가-힣-]+/g, '_').slice(0, 32);
+  a.download = `${safeName}_smart.png`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
