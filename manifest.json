@@ -1,0 +1,42 @@
+{
+  "id": "./",
+  "name": "여백 (YEOBAEK) — 사진과 여백에 담는 추억 다이어리",
+  "short_name": "여백",
+  "description": "여행과 일상의 사진에 텍스트·배경·스티커를 결합해 소장하는 감성 아날로그 갤러리 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F6F1E7",
+  "theme_color": "#F6F1E7",
+  "categories": ["photography", "lifestyle"],
+  "icons": [
+    {
+      "src": "./public/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "라이트 카메라",
+      "short_name": "촬영",
+      "description": "구도선과 수평 가이드로 바로 촬영하기",
+      "url": "./?action=camera"
+    }
+  ]
+}

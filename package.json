@@ -1,0 +1,10 @@
+{
+  "name": "yeobaek-gallery",
+  "version": "1.0.0",
+  "description": "여백 (YEOBAEK) - 사진과 텍스트, 취향 배경, 스티커로 여행의 추억을 소장하는 감성 아날로그 다이어리 갤러리 앱",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  }
+}
