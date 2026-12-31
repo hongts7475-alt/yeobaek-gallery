@@ -1,4 +1,5 @@
 // Interactive Photo + Text + Background + Sticker + Light RAW Touch Studio
+import { isFeatureLocked, isProUser } from '../billing.js';
 import { icons } from '../icons.js';
 import {
   ASPECT_RATIOS,
@@ -308,14 +309,16 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         <div class="ctrl-group">
           <div class="ctrl-label">프레임 스타일</div>
           <div class="frame-grid">
-            ${FRAME_STYLES.map(
-              (f) => `
-                <button class="frame-card ${draft.edit.frameStyle === f.id ? 'active' : ''}" data-set-frame="${f.id}">
+            ${FRAME_STYLES.map((f) => {
+              const locked = isFeatureLocked('frame', f.id);
+              return `
+                <button class="frame-card ${draft.edit.frameStyle === f.id ? 'active' : ''} ${locked ? 'is-locked' : ''}" data-set-frame="${f.id}">
+                  ${locked ? '<span class="pro-tag">PRO</span>' : ''}
                   <span class="frame-mini frame-mini-${f.id}"></span>
                   <strong>${escapeHtml(f.name)}</strong>
                   <small>${escapeHtml(f.desc)}</small>
-                </button>`
-            ).join('')}
+                </button>`;
+            }).join('')}
           </div>
         </div>
 
@@ -323,6 +326,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           <div class="ctrl-label">주변 배경 (종이 · 노을 · 다이어리 패턴)</div>
           <div class="bg-grid">
             ${BACKGROUNDS.map((b) => {
+              const locked = isFeatureLocked('background', b.id);
               let swatchStyle = '';
               if (b.type === 'gradient') {
                 swatchStyle = `background:linear-gradient(${b.angle || 145}deg, ${b.colors.join(',')});`;
@@ -338,7 +342,8 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
                 swatchStyle = `background:${b.color};`;
               }
               return `
-                <button class="bg-swatch-btn ${draft.edit.backgroundId === b.id ? 'active' : ''}" data-set-bg="${b.id}" title="${escapeHtml(b.name)}">
+                <button class="bg-swatch-btn ${draft.edit.backgroundId === b.id ? 'active' : ''} ${locked ? 'is-locked' : ''}" data-set-bg="${b.id}" title="${escapeHtml(b.name)}">
+                  ${locked ? '<span class="pro-dot">✦</span>' : ''}
                   <span class="bg-swatch" style="${swatchStyle}"></span>
                   <span class="bg-name">${escapeHtml(b.name)}</span>
                 </button>
@@ -377,14 +382,26 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
       });
       panel.querySelectorAll('[data-set-frame]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          draft.edit.frameStyle = btn.dataset.setFrame;
+          const id = btn.dataset.setFrame;
+          if (isFeatureLocked('frame', id)) {
+            const f = FRAME_STYLES.find((x) => x.id === id);
+            callbacks.onOpenPaywall?.(`'${f?.name || '프리미엄'}' 프레임`);
+            return;
+          }
+          draft.edit.frameStyle = id;
           paintBaseCanvas();
           renderControlsPanel();
         });
       });
       panel.querySelectorAll('[data-set-bg]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          draft.edit.backgroundId = btn.dataset.setBg;
+          const id = btn.dataset.setBg;
+          if (isFeatureLocked('background', id)) {
+            const b = BACKGROUNDS.find((x) => x.id === id);
+            callbacks.onOpenPaywall?.(`'${b?.name || '프리미엄'}' 감성 배경`);
+            return;
+          }
+          draft.edit.backgroundId = id;
           paintBaseCanvas();
           renderControlsPanel();
         });
@@ -459,14 +476,15 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
 
               <div class="ctrl-label" style="margin-top:10px">폰트</div>
               <div class="font-grid">
-                ${FONTS.map(
-                  (f) => `
+                ${FONTS.map((f) => {
+                  const locked = isFeatureLocked('font', f.id);
+                  return `
                     <button
-                      class="font-chip ${selText.fontId === f.id ? 'active' : ''}"
+                      class="font-chip ${selText.fontId === f.id ? 'active' : ''} ${locked ? 'is-locked' : ''}"
                       data-text-font="${f.id}"
                       style="font-family:${f.family.replace(/"/g, "'")}"
-                    >${escapeHtml(f.name)}</button>`
-                ).join('')}
+                    >${escapeHtml(f.name)} ${locked ? '<em class="inline-pro">PRO</em>' : ''}</button>`;
+                }).join('')}
               </div>
 
               <div class="ctrl-label" style="margin-top:10px">표현 스타일</div>
@@ -546,7 +564,13 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         });
         panel.querySelectorAll('[data-text-font]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            selText.fontId = btn.dataset.textFont;
+            const id = btn.dataset.textFont;
+            if (isFeatureLocked('font', id)) {
+              const f = FONTS.find((x) => x.id === id);
+              callbacks.onOpenPaywall?.(`'${f?.name || '프리미엄'}' 폰트`);
+              return;
+            }
+            selText.fontId = id;
             syncOverlayLayer();
             renderControlsPanel();
           });
@@ -597,13 +621,15 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           </div>
           <div class="sticker-picker-grid">
             ${catStickers
-              .map(
-                (s) => `
-                  <button class="sticker-tile" data-add-sticker="${s.id}" title="${escapeHtml(s.name)}">
+              .map((s) => {
+                const locked = isFeatureLocked('sticker', s.id);
+                return `
+                  <button class="sticker-tile ${locked ? 'is-locked' : ''}" data-add-sticker="${s.id}" title="${escapeHtml(s.name)}">
+                    ${locked ? '<span class="pro-tag">PRO</span>' : ''}
                     <img src="${svgToDataUrl(s.svg)}" alt="${escapeHtml(s.name)}" />
                     <span>${escapeHtml(s.name)}</span>
-                  </button>`
-              )
+                  </button>`;
+              })
               .join('')}
           </div>
         </div>
@@ -639,7 +665,15 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         });
       });
       panel.querySelectorAll('[data-add-sticker]').forEach((btn) => {
-        btn.addEventListener('click', () => addStickerLayer(btn.dataset.addSticker));
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.addSticker;
+          if (isFeatureLocked('sticker', id)) {
+            const s = STICKERS.find((x) => x.id === id);
+            callbacks.onOpenPaywall?.(`'${s?.name || '프리미엄'}' 스티커`);
+            return;
+          }
+          addStickerLayer(id);
+        });
       });
       if (selSticker) {
         panel.querySelectorAll('[data-stk-range]').forEach((input) => {
@@ -671,7 +705,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
             <span>RAW 원본의 결을 살리면서 살짝만 빛과 색감을 정돈합니다.</span>
             <button class="btn btn-soft btn-sm" data-action="auto-enhance">
               <span class="ico-sm">${icons.wand}</span>
-              <span>원터치 자동 보정</span>
+              <span>원터치 자동 보정 ${isFeatureLocked('autoEnhance') ? '<em class="inline-pro">PRO</em>' : ''}</span>
             </button>
           </div>
         </div>
@@ -679,12 +713,14 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         <div class="ctrl-group">
           <div class="ctrl-label">라이트 필름 톤</div>
           <div class="preset-grid">
-            ${FILM_PRESETS.map(
-              (p) => `
-                <button class="preset-btn ${draft.edit.filmPreset === p.id ? 'active' : ''}" data-set-film="${p.id}">
+            ${FILM_PRESETS.map((p) => {
+              const locked = isFeatureLocked('film', p.id);
+              return `
+                <button class="preset-btn ${draft.edit.filmPreset === p.id ? 'active' : ''} ${locked ? 'is-locked' : ''}" data-set-film="${p.id}">
                   <span>${escapeHtml(p.name)}</span>
-                </button>`
-            ).join('')}
+                  ${locked ? '<em class="inline-pro">PRO</em>' : ''}
+                </button>`;
+            }).join('')}
           </div>
         </div>
 
@@ -725,7 +761,13 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
         </div>
       `;
 
-      panel.querySelector('[data-action="auto-enhance"]')?.addEventListener('click', applyAutoEnhance);
+      panel.querySelector('[data-action="auto-enhance"]')?.addEventListener('click', () => {
+        if (isFeatureLocked('autoEnhance')) {
+          callbacks.onOpenPaywall?.('원터치 자동 보정');
+          return;
+        }
+        applyAutoEnhance();
+      });
       panel.querySelector('[data-action="reset-tone"]')?.addEventListener('click', () => {
         draft.edit.filmPreset = 'original';
         draft.edit.adjustments = { exposure: 0, contrast: 0, warmth: 0, saturation: 0, grain: 0, vignette: false };
@@ -734,8 +776,13 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
       });
       panel.querySelectorAll('[data-set-film]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const found = FILM_PRESETS.find((p) => p.id === btn.dataset.setFilm);
+          const id = btn.dataset.setFilm;
+          const found = FILM_PRESETS.find((p) => p.id === id);
           if (!found) return;
+          if (isFeatureLocked('film', id)) {
+            callbacks.onOpenPaywall?.(`'${found.name}' 필름 톤`);
+            return;
+          }
           draft.edit.filmPreset = found.id;
           draft.edit.adjustments = { ...found.values };
           paintBaseCanvas();
@@ -823,7 +870,7 @@ export function mountEditorView(container, initialMemory, albums, callbacks) {
           </button>
           <button class="btn btn-soft btn-sm" data-action="export-draft-png" title="PNG 이미지로 저장">
             <span class="ico-sm">${icons.download}</span>
-            <span>PNG</span>
+            <span>${isProUser() ? '2x PNG' : 'PNG'}</span>
           </button>
           <button class="btn btn-primary btn-sm" id="btn-save-memory">
             <span class="ico-sm">${icons.check}</span>

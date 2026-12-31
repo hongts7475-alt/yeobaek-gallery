@@ -1,11 +1,12 @@
 // 여백 (YEOBAEK) Service Worker — Offline-capable PWA caching with relative subpath support
-const CACHE_NAME = 'yeobaek-pwa-v1';
+const CACHE_NAME = 'yeobaek-pwa-v2';
 
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './src/main.js',
+  './src/billing.js',
   './src/db.js',
   './src/presets.js',
   './src/icons.js',

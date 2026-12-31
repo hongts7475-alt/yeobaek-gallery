@@ -1,5 +1,15 @@
 // App controller for 여백 (YEOBAEK)
 import {
+  PLAN_INFO,
+  activatePro,
+  getEntitlement,
+  isFeatureLocked,
+  isProUser,
+  resetToFreeTier,
+  startExternalCheckout,
+  validateLicenseKeyFormat,
+} from './billing.js';
+import {
   deleteMemory,
   ensureSeedData,
   exportMemoryPackage,
@@ -31,6 +41,7 @@ const state = {
   pwaInstallReady: false,
   pwaIsStandalone: false,
   pwaIsIos: false,
+  isPro: isProUser(),
 };
 
 let deferredInstallPrompt = null;
@@ -244,10 +255,12 @@ function render() {
         render();
       },
       onToast: showToast,
+      onOpenPaywall: (reason) => openPaywallModal(reason),
       onExportPng: async (draft) => {
-        showToast('고화질 PNG를 생성하고 있어요...');
-        await exportMemoryPng(draft);
-        showToast('PNG 이미지로 저장했어요!');
+        const pro = isProUser();
+        showToast(pro ? '초고화질(2x) PNG를 생성하고 있어요...' : '기본 해상도 PNG를 생성하고 있어요...');
+        await exportMemoryPng(draft, { isPro: pro });
+        showToast(pro ? '초고화질 PNG로 저장했어요! ✦' : 'PNG 저장 완료! (여백 플러스에서 2x 무워터마크 지원)');
       },
       onSave: async (draft) => {
         const finalized = {
@@ -290,6 +303,7 @@ function render() {
     onFileSelected: handleFileSelected,
     onOpenCamera: openCamera,
     onInstallApp: handleInstallApp,
+    onOpenPaywall: (reason) => openPaywallModal(reason),
     onSelectAlbum: (albumId) => {
       state.activeAlbumId = albumId;
       render();
@@ -335,11 +349,16 @@ function render() {
       if (m) openEditor(m);
     },
     onExportPng: async (memory) => {
-      showToast('고화질 PNG 이미지를 만드는 중...');
-      await exportMemoryPng(memory);
-      showToast('고화질 PNG로 저장했어요!');
+      const pro = isProUser();
+      showToast(pro ? '초고화질(2x) PNG 이미지를 만드는 중...' : '기본 해상도 PNG 이미지를 만드는 중...');
+      await exportMemoryPng(memory, { isPro: pro });
+      showToast(pro ? '초고화질 PNG로 저장했어요! ✦' : 'PNG 저장 완료! (플러스에서 2x·워터마크 제거)');
     },
     onExportPackage: (memory) => {
+      if (isFeatureLocked('packageExport')) {
+        openPaywallModal('원본+레이어 추억 패키지(.yeobaek) 백업');
+        return;
+      }
       exportMemoryPackage(memory);
       showToast('원본+레이어 결합 패키지(.yeobaek.json)를 저장했어요.');
     },
@@ -362,6 +381,130 @@ window.addEventListener('keydown', (e) => {
     render();
   }
 });
+
+function openPaywallModal(triggerReason = '') {
+  const existing = document.querySelector('.paywall-backdrop');
+  if (existing) existing.remove();
+
+  const ent = getEntitlement();
+  const pro = ent.tier === 'plus';
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop paywall-backdrop';
+
+  if (pro) {
+    const activatedDate = ent.activatedAt ? ent.activatedAt.slice(0, 10) : '';
+    backdrop.innerHTML = `
+      <div class="mini-modal paywall-modal">
+        <div class="paywall-badge is-active">✦ YEOBAEK PLUS 활성화됨</div>
+        <h3>여백 플러스를 평생 소장 중입니다</h3>
+        <p class="mini-modal-sub">
+          모든 프리미엄 프레임, 다이어리 배경, 스티커, 필름 톤, 2x 초고화질 무손실 PNG 저장과 추억 패키지 백업을 자유롭게 사용하실 수 있습니다.
+        </p>
+        <div class="license-meta-box">
+          <div><span>플랜</span><strong>${PLAN_INFO.name}</strong></div>
+          <div><span>활성화 방식</span><strong>${ent.method === 'license' ? `라이선스 (${ent.licenseKey})` : '체험/결제 활성화'}</strong></div>
+          ${activatedDate ? `<div><span>활성화 일자</span><strong>${activatedDate}</strong></div>` : ''}
+        </div>
+        <div class="mini-modal-actions" style="justify-content:space-between">
+          <button type="button" class="btn btn-ghost danger" data-reset-free>무료 모드로 테스트 전환</button>
+          <button type="button" class="btn btn-primary" data-close>확인</button>
+        </div>
+      </div>
+    `;
+  } else {
+    backdrop.innerHTML = `
+      <div class="mini-modal paywall-modal">
+        <div class="paywall-head">
+          <div class="paywall-badge">✦ YEOBAEK PLUS · 출시 특가</div>
+          <button type="button" class="icon-btn" data-close aria-label="닫기">×</button>
+        </div>
+        <h3>여백 플러스 평생 소장</h3>
+        ${
+          triggerReason
+            ? `<p class="paywall-reason">선택하신 <strong>${triggerReason}</strong> 기능은 여백 플러스에서 사용할 수 있어요.</p>`
+            : `<p class="mini-modal-sub">구독 부담 없이 커피 한 잔 가격으로 모든 감성 꾸미기와 초고화질 저장을 평생 소장하세요.</p>`
+        }
+
+        <div class="price-box">
+          <div class="price-main">
+            <span class="price-strike">₩${PLAN_INFO.regularPriceKrw.toLocaleString()}</span>
+            <strong class="price-now">₩${PLAN_INFO.launchPriceKrw.toLocaleString()}</strong>
+            <span class="price-once">일회성 · 평생 소장</span>
+          </div>
+          <span class="price-usd">해외 ${PLAN_INFO.priceUsd}</span>
+        </div>
+
+        <ul class="perk-list">
+          ${PLAN_INFO.perks.map((p) => `<li><span>✦</span><span>${p}</span></li>`).join('')}
+        </ul>
+
+        <div class="paywall-cta-stack">
+          <button type="button" class="btn btn-primary btn-full" data-checkout>
+            <span>₩${PLAN_INFO.launchPriceKrw.toLocaleString()} 평생 소장 시작하기</span>
+          </button>
+          <button type="button" class="btn btn-soft btn-full" data-demo-unlock>
+            <span>테스트용 즉시 잠금 해제 (데모 체험)</span>
+          </button>
+        </div>
+
+        <div class="license-divider"><span>이미 구매한 라이선스 키가 있나요?</span></div>
+        <div class="license-input-row">
+          <input type="text" class="diary-input" id="license-key-input" placeholder="YEOBAEK-OPEN-2026" />
+          <button type="button" class="btn btn-soft btn-sm" data-verify-key>인증</button>
+        </div>
+        <p class="license-hint">실서비스 연결 시 <code>src/billing.js</code>의 <code>checkoutUrl</code>에 토스페이먼츠/포트원/Stripe 결제 링크를 넣으면 바로 결제창이 열립니다.</p>
+      </div>
+    `;
+  }
+
+  document.body.appendChild(backdrop);
+
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+  backdrop.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+
+  const onEntitlementChanged = (toastMsg) => {
+    state.isPro = isProUser();
+    close();
+    render();
+    showToast(toastMsg);
+  };
+
+  backdrop.querySelector('[data-reset-free]')?.addEventListener('click', () => {
+    resetToFreeTier();
+    onEntitlementChanged('무료(Free) 모드로 전환했어요. 잠금 상태를 테스트해 보세요.');
+  });
+
+  backdrop.querySelector('[data-checkout]')?.addEventListener('click', () => {
+    const opened = startExternalCheckout();
+    if (opened) {
+      showToast('결제 페이지로 이동했어요. 결제 완료 후 라이선스 키를 입력해 주세요.');
+      return;
+    }
+    // No live PG checkoutUrl configured yet -> guide user or unlock demo cleanly
+    activatePro({ method: 'checkout-preview' });
+    onEntitlementChanged('결제 연동 전 프리뷰 모드: 여백 플러스가 활성화되었어요 ✦');
+  });
+
+  backdrop.querySelector('[data-demo-unlock]')?.addEventListener('click', () => {
+    activatePro({ method: 'demo' });
+    onEntitlementChanged('여백 플러스 체험 모드가 활성화되었어요! 모든 기능이 열렸습니다 ✦');
+  });
+
+  backdrop.querySelector('[data-verify-key]')?.addEventListener('click', () => {
+    const input = backdrop.querySelector('#license-key-input');
+    const { valid, normalized } = validateLicenseKeyFormat(input?.value);
+    if (!valid) {
+      showToast('올바른 키 형식이 아닙니다 (예: YEOBAEK-OPEN-2026)');
+      input?.focus();
+      return;
+    }
+    activatePro({ method: 'license', licenseKey: normalized });
+    onEntitlementChanged('라이선스 인증 완료! 여백 플러스가 활성화되었어요 ✦');
+  });
+}
 
 function openInstallGuideModal() {
   const backdrop = document.createElement('div');

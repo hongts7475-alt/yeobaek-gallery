@@ -540,13 +540,27 @@ export async function renderMemoryPreview(memory, scaleFactor = 0.65) {
   return canvas.toDataURL('image/jpeg', 0.9);
 }
 
-export async function exportMemoryPng(memory) {
+export async function exportMemoryPng(memory, { isPro = true } = {}) {
+  const scaleFactor = isPro ? 2.0 : 1.0;
   const canvas = document.createElement('canvas');
-  await renderMemoryToCanvas(memory, canvas, 1.6);
+  await renderMemoryToCanvas(memory, canvas, scaleFactor);
+
+  // Subtle watermark on Free tier export (removed automatically on YEOBAEK Plus)
+  if (!isPro) {
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.font = '500 18px Georgia, serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(47, 41, 36, 0.42)';
+    ctx.fillText('made with YEOBAEK', canvas.width - 22, canvas.height - 16);
+    ctx.restore();
+  }
+
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
   a.href = dataUrl;
   const safeName = (memory.title || 'yeobaek-memory').replace(/[^\w가-힣-]+/g, '_').slice(0, 32);
-  a.download = `${safeName}.png`;
+  a.download = `${safeName}${isPro ? '_HD' : ''}.png`;
   a.click();
 }

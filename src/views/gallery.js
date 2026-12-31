@@ -27,6 +27,7 @@ export function renderGalleryView(container, state, actions) {
     selectedMemoryId,
     compareOriginal,
     pwaIsStandalone,
+    isPro,
   } = state;
 
   const filtered = memories.filter((m) => {
@@ -55,6 +56,9 @@ export function renderGalleryView(container, state, actions) {
           </div>
         </div>
         <div class="header-actions">
+          <button class="btn ${isPro ? 'btn-pro-active' : 'btn-pro'}" data-action="open-paywall" title="여백 플러스 멤버십">
+            <span>${isPro ? '✦ PLUS 소장' : '✦ 플러스'}</span>
+          </button>
           ${
             !pwaIsStandalone
               ? `<button class="btn btn-ghost" data-action="install-app" title="스마트폰·PC에 앱으로 설치">
@@ -195,6 +199,8 @@ export function renderGalleryView(container, state, actions) {
       <footer class="gallery-footer">
         <span>여백 YEOBAEK · 사진 원본(RAW)과 텍스트·배경·스티커 레이어를 하나로 비파괴 보관합니다.</span>
         <div class="footer-links">
+          <button class="link-btn" data-action="open-paywall">${isPro ? '✦ PLUS 멤버십 관리' : '✦ 여백 플러스 (₩3,900)'}</button>
+          <span>·</span>
           ${
             !pwaIsStandalone
               ? `<button class="link-btn" data-action="install-app">홈 화면에 앱 설치</button><span>·</span>`
@@ -216,7 +222,7 @@ export function renderGalleryView(container, state, actions) {
       </nav>
     </div>
 
-    ${selectedMemory ? renderDetailModal(selectedMemory, albumMap.get(selectedMemory.albumId), compareOriginal) : ''}
+    ${selectedMemory ? renderDetailModal(selectedMemory, albumMap.get(selectedMemory.albumId), compareOriginal, isPro) : ''}
   `;
 
   // Wire events
@@ -236,6 +242,10 @@ export function renderGalleryView(container, state, actions) {
 
   container.querySelectorAll('[data-action="install-app"]').forEach((btn) => {
     btn.addEventListener('click', () => actions.onInstallApp?.());
+  });
+
+  container.querySelectorAll('[data-action="open-paywall"]').forEach((btn) => {
+    btn.addEventListener('click', () => actions.onOpenPaywall?.());
   });
 
   container.querySelectorAll('[data-album]').forEach((btn) => {
@@ -297,7 +307,7 @@ export function renderGalleryView(container, state, actions) {
   }
 }
 
-function renderDetailModal(m, album, compareOriginal) {
+function renderDetailModal(m, album, compareOriginal, isPro) {
   const film = FILM_PRESETS.find((f) => f.id === m.edit?.filmPreset);
   const frame = FRAME_STYLES.find((f) => f.id === m.edit?.frameStyle);
   const textCount = m.edit?.texts?.length || 0;
@@ -353,11 +363,11 @@ function renderDetailModal(m, album, compareOriginal) {
             <div class="detail-action-row">
               <button class="btn btn-soft" data-action="export-png">
                 <span class="ico">${icons.download}</span>
-                <span>고화질 PNG</span>
+                <span>${isPro ? '초고화질 PNG' : 'PNG 저장'}</span>
               </button>
               <button class="btn btn-soft" data-action="export-pkg" title="원본 사진 + 텍스트/스티커 레이어를 하나의 패키지로 백업">
                 <span class="ico">${icons.package}</span>
-                <span>추억 패키지</span>
+                <span>추억 패키지 ${isPro ? '' : '<em class="inline-pro">PRO</em>'}</span>
               </button>
             </div>
             <div class="detail-action-row subtle">
