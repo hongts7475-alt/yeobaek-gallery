@@ -756,12 +756,20 @@ button {
 }
 
 /* ================= MODULAR PATENT STORE & PATENT CONTROLS ================= */
+.mini-modal.store-modal,
 .store-modal {
+  width: min(820px, 94vw);
   max-width: 820px;
   max-height: 90vh;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 24px 24px 20px;
+}
+
+.store-card-actions .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
 }
 
 .store-grid {
