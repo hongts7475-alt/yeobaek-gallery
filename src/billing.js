@@ -1,9 +1,11 @@
-// Modular Store, Individual Product Entitlements & Checkout Adapter
+// Modular Store, Individual Product Entitlements & Real Polar.sh License API Client
 // Products:
-// 1. plus     : 여백 플러스 (꾸미기 팩) ₩3,900 (정가 ₩5,900)
-// 2. patent-a : [특허 A] 살아있는 Smart PNG 결합 엔진 ₩9,900
-// 3. patent-b : [특허 B] 여백·색감 자동 배치 엔진 ₩9,900
-// 4. patent-c : [특허 C] 암호화·무결성 서명 볼트 ₩9,900
+// 1. patent-a : [특허 A] 살아있는 Smart PNG 결합 엔진 ₩9,900 ($7.99)
+// 2. patent-b : [특허 B] 여백·색감 자동 배치 엔진 ₩9,900 ($7.99)
+// 3. patent-c : [특허 C] 암호화·무결성 서명 볼트 ₩9,900 ($7.99)
+// 4. plus     : 여백 플러스 (꾸미기 팩) ₩3,900 ($3.99, 정가 ₩5,900)
+
+import { POLAR_CONFIG } from './polarConfig.js';
 
 const STORAGE_KEY = 'yeobaek_entitlements_v2';
 const LEGACY_KEY = 'yeobaek_entitlement_v1';
@@ -18,7 +20,7 @@ export const PRODUCTS = [
     priceKrw: 9900,
     priceUsd: '$7.99',
     tagline: '표준 PNG 파일 안에 원본 사진과 텍스트·스티커 레이어를 바이너리 내장',
-    checkoutUrl: '',
+    keyPrefix: 'YEOBAEK-PATA-',
     demoKey: 'YEOBAEK-PATA-2026',
     perks: [
       '표준 PNG 내부 커스텀 청크(yBKc + CRC32)에 레이어·원본 직접 결합',
@@ -35,7 +37,7 @@ export const PRODUCTS = [
     priceKrw: 9900,
     priceUsd: '$7.99',
     tagline: '사진의 주조색·색온도·피사체 밀도를 분석해 최적 여백과 스타일 자동 결합',
-    checkoutUrl: '',
+    keyPrefix: 'YEOBAEK-PATB-',
     demoKey: 'YEOBAEK-PATB-2026',
     perks: [
       '온디바이스 픽셀 분석으로 사진 주조색·밝기·색온도 자동 추출',
@@ -52,7 +54,7 @@ export const PRODUCTS = [
     priceKrw: 9900,
     priceUsd: '$7.99',
     tagline: '사진+텍스트 원본 증명(SHA-256) 및 비밀번호 잠금 비밀 일기(AES-256)',
-    checkoutUrl: '',
+    keyPrefix: 'YEOBAEK-PATC-',
     demoKey: 'YEOBAEK-PATC-2026',
     perks: [
       'Web Crypto SHA-256 기반 원본 사진+텍스트 결합 무결성 서명 발급·검증',
@@ -70,7 +72,7 @@ export const PRODUCTS = [
     priceKrw: 3900,
     priceUsd: '$3.99',
     tagline: '모든 프레임·배경·폰트·스티커·필름 톤 + 2x 초고화질 무워터마크 저장',
-    checkoutUrl: '',
+    keyPrefix: 'YEOBAEK-PLUS-',
     demoKey: 'YEOBAEK-OPEN-2026',
     perks: [
       '감성 프레임 7종 & 노을·다이어리 배경 17종 전체 잠금 해제',
@@ -104,8 +106,20 @@ export const FREE_ALLOW = {
   film: new Set(['original', 'kodak-warm']),
 };
 
+export function isPolarConfigured() {
+  return Boolean(POLAR_CONFIG.organizationId && POLAR_CONFIG.organizationId.trim());
+}
+
+export function getPolarApiBase() {
+  return POLAR_CONFIG.sandbox ? 'https://sandbox-api.polar.sh' : 'https://api.polar.sh';
+}
+
 export function getProduct(productId) {
   return PRODUCTS.find((p) => p.id === productId) || PRODUCTS[0];
+}
+
+export function getProductCheckoutUrl(productId) {
+  return POLAR_CONFIG.products?.[productId]?.checkoutUrl?.trim() || '';
 }
 
 export function getEntitlementMap() {
@@ -115,13 +129,16 @@ export function getEntitlementMap() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') return parsed;
     }
-    // Migrate v1 plus entitlement cleanly if present
     const legacy = localStorage.getItem(LEGACY_KEY);
     if (legacy) {
       const lp = JSON.parse(legacy);
       if (lp?.tier === 'plus') {
         const migrated = {
-          plus: { activatedAt: lp.activatedAt || new Date().toISOString(), method: lp.method || 'migrated', licenseKey: lp.licenseKey || null },
+          plus: {
+            activatedAt: lp.activatedAt || new Date().toISOString(),
+            method: lp.method || 'migrated',
+            licenseKey: lp.licenseKey || null,
+          },
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
         return migrated;
@@ -162,12 +179,17 @@ export function isFeatureLocked(category, id) {
   return isItemProOnly(category, id);
 }
 
-export function activateProduct(productId, { method = 'demo', licenseKey = null } = {}) {
+export function activateProduct(
+  productId,
+  { method = 'demo', licenseKey = null, activationId = null, displayKey = null } = {}
+) {
   const map = getEntitlementMap();
   map[productId] = {
     activatedAt: new Date().toISOString(),
     method,
     licenseKey,
+    activationId,
+    displayKey,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   return map;
@@ -195,27 +217,130 @@ export function resetAllEntitlements() {
   localStorage.removeItem(LEGACY_KEY);
 }
 
-// Validates product-specific license keys (e.g. YEOBAEK-PATA-2026, YEOBAEK-PATB-2026, YEOBAEK-PATC-2026, YEOBAEK-OPEN-2026)
-export function resolveLicenseKey(input) {
-  const normalized = String(input || '').trim().toUpperCase();
-  for (const p of PRODUCTS) {
-    if (normalized === p.demoKey) {
-      return { valid: true, productId: p.id, normalized };
+function inferProductIdFromKeyOrBenefit(keyNormalized, benefitId) {
+  // 1. Exact Polar benefit_id mapping (highest priority)
+  if (benefitId) {
+    for (const [pid, cfg] of Object.entries(POLAR_CONFIG.products || {})) {
+      if (cfg?.benefitId && cfg.benefitId.trim() === benefitId) {
+        return pid;
+      }
     }
   }
-  if (/^YEOBAEK-PATA-[A-Z0-9]{4}$/.test(normalized)) return { valid: true, productId: 'patent-a', normalized };
-  if (/^YEOBAEK-PATB-[A-Z0-9]{4}$/.test(normalized)) return { valid: true, productId: 'patent-b', normalized };
-  if (/^YEOBAEK-PATC-[A-Z0-9]{4}$/.test(normalized)) return { valid: true, productId: 'patent-c', normalized };
-  if (/^YEOBAEK-PLUS-[A-Z0-9]{4}$/.test(normalized) || /^YEOBAEK-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalized)) {
-    return { valid: true, productId: 'plus', normalized };
+  // 2. Key prefix fallback (e.g. YEOBAEK-PATA-..., YEOBAEK-PATB-..., YEOBAEK-PATC-..., YEOBAEK-PLUS-...)
+  if (keyNormalized.startsWith('YEOBAEK-PATA-')) return 'patent-a';
+  if (keyNormalized.startsWith('YEOBAEK-PATB-')) return 'patent-b';
+  if (keyNormalized.startsWith('YEOBAEK-PATC-')) return 'patent-c';
+  if (keyNormalized.startsWith('YEOBAEK-PLUS-') || keyNormalized === 'YEOBAEK-OPEN-2026') return 'plus';
+  return null;
+}
+
+function getDeviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad/i.test(ua)) return 'YEOBAEK iOS PWA';
+  if (/Android/i.test(ua)) return 'YEOBAEK Android PWA';
+  return 'YEOBAEK Web App';
+}
+
+/**
+ * Verifies a license key via live Polar.sh Customer Portal API when configured,
+ * or via local demo keys while Polar organizationId is not yet set.
+ */
+export async function verifyAndActivateLicenseKey(rawInput, fallbackProductId = null) {
+  const key = String(rawInput || '').trim();
+  if (!key) {
+    throw new Error('라이선스 키를 입력해 주세요.');
   }
-  return { valid: false, productId: null, normalized };
+  const normalized = key.toUpperCase();
+
+  // Always allow built-in founder demo keys when Polar is NOT yet configured
+  if (!isPolarConfigured()) {
+    for (const p of PRODUCTS) {
+      if (normalized === p.demoKey) {
+        activateProduct(p.id, { method: 'demo-key', licenseKey: normalized });
+        return { productId: p.id, provider: 'demo', displayKey: normalized };
+      }
+    }
+    const inferred = inferProductIdFromKeyOrBenefit(normalized, null);
+    if (inferred && /^YEOBAEK-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalized)) {
+      activateProduct(inferred, { method: 'demo-key', licenseKey: normalized });
+      return { productId: inferred, provider: 'demo', displayKey: normalized };
+    }
+    throw new Error('데모 테스트 키를 입력하거나 Polar Organization ID를 설정해 주세요. (예: YEOBAEK-PATA-2026)');
+  }
+
+  // Live Polar.sh Customer Portal API verification (no backend server required!)
+  const apiBase = getPolarApiBase();
+  const orgId = POLAR_CONFIG.organizationId.trim();
+
+  // Step 1: Try /activate first (works seamlessly when activation limits are configured),
+  // fallback to /validate if activation isn't required or already active.
+  let data = null;
+  let activationId = null;
+
+  const activateRes = await fetch(`${apiBase}/v1/customer-portal/license-keys/activate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      key,
+      organization_id: orgId,
+      label: getDeviceLabel(),
+    }),
+  });
+
+  if (activateRes.ok) {
+    const actJson = await activateRes.json();
+    activationId = actJson.id || null;
+    data = actJson.license_key || actJson;
+  } else {
+    // Fallback to /validate (e.g. if benefit has no activation limit enabled)
+    const valRes = await fetch(`${apiBase}/v1/customer-portal/license-keys/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key,
+        organization_id: orgId,
+      }),
+    });
+    if (!valRes.ok) {
+      const errBody = await valRes.json().catch(() => ({}));
+      const detail = errBody?.detail || errBody?.error_description || '';
+      if (valRes.status === 404) {
+        throw new Error('유효하지 않은 Polar 라이선스 키입니다. 키를 다시 확인해 주세요.');
+      }
+      if (valRes.status === 403 || String(detail).toLowerCase().includes('limit')) {
+        throw new Error('이 라이선스 키의 최대 기기 활성화 횟수를 초과했습니다.');
+      }
+      throw new Error(detail ? `Polar 인증 실패: ${detail}` : `Polar 인증 실패 (HTTP ${valRes.status})`);
+    }
+    const valJson = await valRes.json();
+    data = valJson.license_key || valJson;
+  }
+
+  if (!data || (data.status && data.status !== 'granted')) {
+    throw new Error(`만료되었거나 비활성화된 라이선스 키입니다. (상태: ${data?.status || 'unknown'})`);
+  }
+
+  const productId =
+    inferProductIdFromKeyOrBenefit(normalized, data.benefit_id) || fallbackProductId || 'plus';
+
+  activateProduct(productId, {
+    method: 'polar',
+    licenseKey: data.display_key || key.slice(-8),
+    activationId,
+    displayKey: data.display_key || null,
+  });
+
+  return {
+    productId,
+    provider: 'polar',
+    displayKey: data.display_key || key,
+  };
 }
 
 export function startProductCheckout(productId) {
-  const prod = getProduct(productId);
-  if (prod?.checkoutUrl) {
-    window.open(prod.checkoutUrl, '_blank', 'noopener,noreferrer');
+  const url = getProductCheckoutUrl(productId);
+  if (url) {
+    window.open(url, '_blank', 'noopener,noreferrer');
     return true;
   }
   return false;

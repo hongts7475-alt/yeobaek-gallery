@@ -4,13 +4,15 @@ import {
   activateAllProductsForDemo,
   activateProduct,
   getOwnedProductIds,
+  getProductCheckoutUrl,
   hasProduct,
   isFeatureLocked,
+  isPolarConfigured,
   isProUser,
   resetAllEntitlements,
-  resolveLicenseKey,
   revokeProduct,
   startProductCheckout,
+  verifyAndActivateLicenseKey,
 } from './billing.js';
 import {
   deleteMemory,
@@ -467,6 +469,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop paywall-backdrop';
+  const polarLive = isPolarConfigured();
 
   const renderStoreContent = () => {
     const owned = new Set(getOwnedProductIds());
@@ -479,7 +482,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
       <div class="mini-modal store-modal">
         <div class="paywall-head">
           <div>
-            <div class="paywall-badge">✦ YEOBAEK STORE · 개별 평생소장</div>
+            <div class="paywall-badge">${polarLive ? '✦ POLAR.SH 실시간 결제 연동됨' : '✦ YEOBAEK STORE · Polar.sh 연동 대기(데모 모드)'}</div>
             <h3 style="margin:6px 0 0">여백 특허 모듈 & 플러스 스토어</h3>
           </div>
           <button type="button" class="icon-btn" data-close aria-label="닫기">×</button>
@@ -487,8 +490,8 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
         ${
           triggerReason
-            ? `<p class="paywall-reason">선택하신 <strong>${triggerReason}</strong> 기능은 해당 모듈 구매 후 바로 사용할 수 있어요.</p>`
-            : `<p class="mini-modal-sub">필요한 특허 기능만 골라 개별로 평생 소장하세요. (특허 A·B·C 각 ₩9,900)</p>`
+            ? `<p class="paywall-reason"><strong>${triggerReason}</strong></p>`
+            : `<p class="mini-modal-sub">필요한 특허 기능만 골라 개별로 평생 소장하세요. (특허 A·B·C 각 ₩9,900 · Polar.sh 안전 결제)</p>`
         }
 
         <div class="store-grid">
@@ -496,6 +499,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
             .map((p) => {
               const isOwned = owned.has(p.id);
               const isFocused = p.id === focusProductId;
+              const hasLink = Boolean(getProductCheckoutUrl(p.id));
               return `
                 <div class="store-card ${isFocused ? 'is-focused' : ''} ${isOwned ? 'is-owned' : ''}">
                   <div class="store-card-top">
@@ -525,11 +529,15 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
                         `
                         : `
                           <button type="button" class="btn btn-primary btn-sm btn-full" data-buy="${p.id}">
-                            ₩${p.priceKrw.toLocaleString()} 구매하기
+                            ${hasLink ? `Polar로 ${p.priceUsd} (₩${p.priceKrw.toLocaleString()}) 결제` : `₩${p.priceKrw.toLocaleString()} 구매하기`}
                           </button>
-                          <button type="button" class="btn btn-soft btn-sm btn-full" data-demo="${p.id}">
-                            데모 체험 열기 (${p.demoKey})
-                          </button>
+                          ${
+                            !polarLive
+                              ? `<button type="button" class="btn btn-soft btn-sm btn-full" data-demo="${p.id}">
+                                   데모 체험 열기 (${p.demoKey})
+                                 </button>`
+                              : ''
+                          }
                         `
                     }
                   </div>
@@ -539,16 +547,27 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
             .join('')}
         </div>
 
-        <div class="license-divider"><span>라이선스 키로 개별 모듈 인증</span></div>
+        <div class="license-divider"><span>${polarLive ? 'Polar 결제 후 받은 라이선스 키 입력' : 'Polar 라이선스 키 (또는 데모 키) 인증'}</span></div>
         <div class="license-input-row">
-          <input type="text" class="diary-input" id="license-key-input" placeholder="예: YEOBAEK-PATA-2026 / PATB / PATC / OPEN" />
-          <button type="button" class="btn btn-soft btn-sm" data-verify-key>인증</button>
+          <input type="text" class="diary-input" id="license-key-input" placeholder="${polarLive ? 'Polar 이메일/완료 화면의 라이선스 키 붙여넣기' : '예: YEOBAEK-PATA-2026 / PATB / PATC / OPEN'}" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-verify-polar-key" data-verify-key>인증</button>
         </div>
 
-        <div class="store-footer-bar">
-          <button type="button" class="link-btn" data-demo-all>테스트: 전체 4개 상품 한 번에 열기</button>
-          <button type="button" class="link-btn danger-link" data-reset-all>모두 무료 상태로 초기화</button>
-        </div>
+        ${
+          !polarLive
+            ? `
+              <div class="store-footer-bar">
+                <button type="button" class="link-btn" data-demo-all>테스트: 전체 4개 상품 한 번에 열기</button>
+                <button type="button" class="link-btn danger-link" data-reset-all>모두 무료 상태로 초기화</button>
+              </div>
+            `
+            : `
+              <div class="store-footer-bar">
+                <span style="font-size:11.5px;color:var(--ink-muted)">결제는 Polar.sh(Merchant of Record)를 통해 안전하게 처리됩니다.</span>
+                <button type="button" class="link-btn danger-link" data-reset-all>이 기기 인증 초기화</button>
+              </div>
+            `
+        }
       </div>
     `;
 
@@ -560,14 +579,14 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
         const prod = PRODUCTS.find((x) => x.id === pid);
         const opened = startProductCheckout(pid);
         if (opened) {
-          showToast(`${prod.shortName} 결제 페이지로 이동했어요.`);
+          showToast(`Polar 결제창을 열었어요. 결제 후 발급된 키를 아래에 입력해 주세요!`);
           return;
         }
         activateProduct(pid, { method: 'checkout-preview' });
         refreshEntitlementState();
         renderStoreContent();
         render();
-        showToast(`[프리뷰] ${prod.name} (₩${prod.priceKrw.toLocaleString()}) 활성화 완료 ✦`);
+        showToast(`[Polar 연결 전 프리뷰] ${prod.name} 활성화 완료 ✦ (polarConfig.js에 링크 입력 시 실결제 전환)`);
       });
     });
 
@@ -595,20 +614,38 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
       });
     });
 
-    backdrop.querySelector('[data-verify-key]')?.addEventListener('click', () => {
-      const input = backdrop.querySelector('#license-key-input');
-      const res = resolveLicenseKey(input?.value);
-      if (!res.valid) {
-        showToast('키 형식을 확인해 주세요 (예: YEOBAEK-PATA-2026)');
-        input?.focus();
+    const verifyBtn = backdrop.querySelector('#btn-verify-polar-key');
+    const keyInput = backdrop.querySelector('#license-key-input');
+    const runVerify = async () => {
+      if (!verifyBtn || verifyBtn.disabled) return;
+      const rawKey = keyInput?.value || '';
+      if (!rawKey.trim()) {
+        showToast('라이선스 키를 입력해 주세요.');
+        keyInput?.focus();
         return;
       }
-      const prod = PRODUCTS.find((x) => x.id === res.productId);
-      activateProduct(res.productId, { method: 'license', licenseKey: res.normalized });
-      refreshEntitlementState();
-      renderStoreContent();
-      render();
-      showToast(`라이선스 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`);
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = '확인 중...';
+      try {
+        const res = await verifyAndActivateLicenseKey(rawKey, focusProductId);
+        const prod = PRODUCTS.find((x) => x.id === res.productId);
+        refreshEntitlementState();
+        renderStoreContent();
+        render();
+        showToast(
+          res.provider === 'polar'
+            ? `Polar 실시간 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`
+            : `라이선스 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`
+        );
+      } catch (err) {
+        showToast(err.message || '라이선스 인증에 실패했습니다.');
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = '인증';
+      }
+    };
+    verifyBtn?.addEventListener('click', runVerify);
+    keyInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') runVerify();
     });
 
     backdrop.querySelector('[data-demo-all]')?.addEventListener('click', () => {
@@ -743,6 +780,16 @@ async function bootstrap() {
     state.view = 'camera';
   }
   render();
+
+  // Auto-open Store modal when returning from Polar Checkout Success URL (?polar_paid=1&product=patent-a)
+  if (params.get('polar_paid') === '1') {
+    const prodId = params.get('product') || 'patent-a';
+    openStoreModal(
+      prodId,
+      'Polar 결제가 완료되었습니다! 이메일 또는 결제 완료 화면에서 받은 라이선스 키를 아래에 입력해 주세요.'
+    );
+    window.history.replaceState({}, '', window.location.pathname);
+  }
 }
 
 bootstrap();
