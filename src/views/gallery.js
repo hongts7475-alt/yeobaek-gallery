@@ -1,5 +1,6 @@
-// Gallery, Trip Albums, Search, and Memory Detail Lightbox (with Original <-> Decorated compare)
+// Gallery, Trip Albums, Search, and Memory Detail Lightbox (with Original <-> Decorated compare & IP notice)
 import { icons } from '../icons.js';
+import { BILLING_CONFIG } from '../polarConfig.js';
 import { FILM_PRESETS, FRAME_STYLES } from '../presets.js';
 
 function escapeHtml(str = '') {
@@ -201,7 +202,7 @@ export function renderGalleryView(container, state, actions) {
       </main>
 
       <footer class="gallery-footer">
-        <span>여백 YEOBAEK · 사진 원본(RAW)과 텍스트·배경·스티커 레이어를 하나로 비파괴 보관합니다.</span>
+        <span>여백 YEOBAEK · 사진 원본(RAW)과 텍스트·배경·스티커 레이어를 내 기기에 비파괴 보관합니다.</span>
         <div class="footer-links">
           <button class="link-btn" data-action="open-store">✦ 확장 팩 원화 정찰가 안내 (4,900원 · 9,900원)</button>
           <span>·</span>
@@ -211,6 +212,8 @@ export function renderGalleryView(container, state, actions) {
               : ''
           }
           <button class="link-btn" data-action="trigger-upload">Smart PNG / .yeobaek 불러오기</button>
+          <span>·</span>
+          <a class="link-btn" href="${BILLING_CONFIG.ipNoticeUrl}" target="_blank" rel="noopener noreferrer">특허·저작권 권리 고지 (compass-ai)</a>
         </div>
       </footer>
 
@@ -241,7 +244,6 @@ export function renderGalleryView(container, state, actions) {
     }
   `;
 
-  // Wire events
   const fileInput = container.querySelector('#photo-upload-input');
   container.querySelectorAll('[data-action="trigger-upload"]').forEach((btn) => {
     btn.addEventListener('click', () => fileInput?.click());
@@ -294,7 +296,6 @@ export function renderGalleryView(container, state, actions) {
     });
   });
 
-  // Detail modal events
   if (selectedMemory) {
     container.querySelector('[data-action="close-modal"]')?.addEventListener('click', () => {
       actions.onCloseMemory();

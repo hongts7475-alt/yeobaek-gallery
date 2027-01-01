@@ -1,10 +1,19 @@
 {
   "name": "yeobaek-gallery",
-  "version": "1.0.0",
-  "description": "여백 (YEOBAEK) - 사진과 텍스트, 취향 배경, 스티커로 여행의 추억을 소장하는 감성 아날로그 다이어리 갤러리 앱",
+  "version": "3.0.0",
+  "private": true,
   "type": "module",
+  "description": "여백 (YEOBAEK) — 사진 여백 추억 다이어리 PWA (컴퍼스에이아이 compass-ai)",
   "scripts": {
     "start": "node server.mjs",
-    "dev": "node server.mjs"
+    "dev": "vite",
+    "build": "vite build",
+    "build:secure": "node scripts/build-secure.mjs",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "javascript-obfuscator": "^4.1.1",
+    "terser": "^5.37.0",
+    "vite": "^6.2.0"
   }
 }

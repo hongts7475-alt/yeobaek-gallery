@@ -1,17 +1,15 @@
-// App controller for 여백 (YEOBAEK)
+// App controller for 여백 (YEOBAEK) — v3.0 (듀얼 결제 · 서버 검증 · IP 권리 고지 · 프로덕션 보안 강화)
 import {
   PRODUCTS,
-  activateAllProductsForDemo,
-  activateProduct,
   getOwnedProductIds,
   getProductCheckoutUrl,
   hasProduct,
+  isDomesticPaymentsEnabled,
   isFeatureLocked,
-  isPaymentsEnabled,
-  isPolarConfigured,
+  isGlobalPaymentsEnabled,
   isProUser,
   resetAllEntitlements,
-  revokeProduct,
+  revalidateStoredEntitlements,
   startProductCheckout,
   verifyAndActivateLicenseKey,
 } from './billing.js';
@@ -31,6 +29,7 @@ import {
   extractMemoryFromPngFile,
   verifyMemorySeal,
 } from './patentEngine.js';
+import { BILLING_CONFIG } from './polarConfig.js';
 import { getDefaultEditState } from './presets.js';
 import { exportMemoryPng, exportSmartPatentPng, renderMemoryPreview } from './renderer.js';
 import { mountCameraView } from './views/camera.js';
@@ -55,8 +54,8 @@ const state = {
   pwaIsIos: false,
   isPro: isProUser(),
   ownedProducts: getOwnedProductIds(),
-  decryptedNotes: {}, // transient in-memory decrypted vault text keyed by memory.id
-  sealStatus: {}, // transient SHA-256 verification status keyed by memory.id
+  decryptedNotes: {},
+  sealStatus: {},
 };
 
 let deferredInstallPrompt = null;
@@ -72,7 +71,7 @@ function showToast(message) {
   setTimeout(() => {
     el.classList.remove('show');
     setTimeout(() => el.remove(), 260);
-  }, 2400);
+  }, 2800);
 }
 
 function todayIso() {
@@ -83,7 +82,6 @@ function todayIso() {
   return `${y}-${m}-${day}`;
 }
 
-// Gently downscale overly huge images (>1800px) so IndexedDB & canvas remain snappy while preserving crisp quality
 function readAndNormalizeImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -213,12 +211,11 @@ function openAlbumCreatorModal() {
 
 async function handleFileSelected(file) {
   try {
-    // 1. Check Patent A Smart PNG binary chunk (`yBKc`) inside uploaded PNG files!
     if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
       const extracted = await extractMemoryFromPngFile(file);
       if (extracted) {
         if (!hasProduct('patent-a')) {
-          openStoreModal('patent-a', 'Smart PNG 레이어·원본 복원 (특허 A)');
+          openStoreModal('patent-a', 'Smart PNG 레이어·원본 복원 (특허 A · 9,900원)');
           return;
         }
         const mem = {
@@ -264,7 +261,6 @@ async function handleFileSelected(file) {
     draft.title = defaultTitle;
     openEditor(draft);
   } catch (err) {
-    console.error(err);
     showToast(err.message || '사진을 불러오지 못했어요.');
   }
 }
@@ -470,20 +466,24 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop paywall-backdrop';
-  const paymentsLive = isPaymentsEnabled() && isPolarConfigured();
+  const domesticLive = isDomesticPaymentsEnabled();
+  const globalLive = isGlobalPaymentsEnabled();
 
   const renderStoreContent = () => {
     const owned = new Set(getOwnedProductIds());
-    // Put focused product first for immediate clarity
     const ordered = [...PRODUCTS].sort((a, b) =>
       a.id === focusProductId ? -1 : b.id === focusProductId ? 1 : 0
     );
+
+    const badgeText = domesticLive
+      ? '✦ 여백 (YEOBAEK) 원화 정찰가 공식 스토어'
+      : '✦ 원화 정찰가 안내 · 통신판매업 신고 준비 중';
 
     backdrop.innerHTML = `
       <div class="mini-modal store-modal">
         <div class="paywall-head">
           <div>
-            <div class="paywall-badge">${paymentsLive ? '✦ 여백 (YEOBAEK) 원화 정찰가 스토어' : '✦ 원화 정찰가 안내 · 통신판매업 신고 준비 중'}</div>
+            <div class="paywall-badge">${badgeText}</div>
             <h3 style="margin:6px 0 0">여백 특허 모듈 & 플러스 스토어</h3>
           </div>
           <button type="button" class="icon-btn" data-close aria-label="닫기">×</button>
@@ -492,7 +492,11 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
         ${
           triggerReason
             ? `<p class="paywall-reason"><strong>${triggerReason}</strong></p>`
-            : `<p class="mini-modal-sub">기본 기능은 평생 무료입니다. 현재 서귀포시청 통신판매업 신고 진행 중으로 유료 결제를 받지 않으며, 정식 신고 완료 후 원화 정찰가(여백 플러스 4,900원 · 특허 A·B·C 각 9,900원, VAT 포함 · 자동결제 없음)로 개시됩니다.</p>`
+            : `<p class="mini-modal-sub">${
+                domesticLive
+                  ? '기본 기능은 평생 무료입니다. 필요한 확장 팩만 1회 단건 정찰가(여백 플러스 4,900원 · 특허 A·B·C 각 9,900원, VAT 포함 · 최대 3대 기기 · 자동결제 없음 · 미사용 7일 100% 환불)로 소장하세요.'
+                  : '기본 기능은 평생 무료입니다. 현재 서귀포시청 통신판매업 신고 진행 중으로 결제를 받지 않으며, 정식 신고 완료 후 원화 정찰가(여백 플러스 4,900원 · 특허 A·B·C 각 9,900원, VAT 포함 · 자동결제 없음)로 개시됩니다.'
+              }</p>`
         }
 
         <div class="store-grid">
@@ -500,7 +504,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
             .map((p) => {
               const isOwned = owned.has(p.id);
               const isFocused = p.id === focusProductId;
-              const hasLink = Boolean(getProductCheckoutUrl(p.id));
+              const hasPolarLink = Boolean(getProductCheckoutUrl(p.id));
               return `
                 <div class="store-card ${isFocused ? 'is-focused' : ''} ${isOwned ? 'is-owned' : ''}">
                   <div class="store-card-top">
@@ -512,7 +516,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
                   <div class="store-price-row">
                     <strong class="store-price">${p.priceKrw.toLocaleString()}원</strong>
-                    <span class="price-once">1회 영구 소장 · VAT 포함</span>
+                    <span class="price-once">1회 영구 소장 · VAT 포함 · 최대 3대</span>
                   </div>
 
                   <ul class="perk-list compact">
@@ -523,14 +527,21 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
                     ${
                       isOwned
                         ? `
-                          <button type="button" class="btn btn-soft btn-sm btn-full" data-revoke="${p.id}">
-                            무료로 잠금 테스트
+                          <button type="button" class="btn btn-soft btn-sm btn-full" disabled>
+                            ✓ 이 기기에서 인증 완료
                           </button>
                         `
                         : `
-                          <button type="button" class="btn btn-soft btn-sm btn-full" data-buy="${p.id}">
-                            ${paymentsLive && hasLink ? `${p.priceKrw.toLocaleString()}원 이용권 안내` : '정식 결제 준비 중 (통신판매업 신고 후 개시)'}
+                          <button type="button" class="btn ${domesticLive ? 'btn-primary' : 'btn-soft'} btn-sm btn-full" data-buy-domestic="${p.id}">
+                            ${domesticLive ? `${p.priceKrw.toLocaleString()}원 국내 결제 (포트원 V2)` : '정식 결제 준비 중 (통신판매업 신고 후 개시)'}
                           </button>
+                          ${
+                            globalLive && hasPolarLink
+                              ? `<button type="button" class="btn btn-soft btn-sm btn-full" data-buy-global="${p.id}" style="margin-top:6px">
+                                   Global Checkout (${p.priceUsd} · Polar.sh)
+                                 </button>`
+                              : ''
+                          }
                         `
                     }
                   </div>
@@ -540,14 +551,27 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
             .join('')}
         </div>
 
-        <div class="license-divider"><span>보유 중인 체험 · 이용 코드 입력</span></div>
+        ${
+          globalLive
+            ? `<p style="font-size:11.5px;color:var(--ink-muted);margin:10px 0 0">${BILLING_CONFIG.global.fxNotice}</p>`
+            : ''
+        }
+
+        <div class="license-divider"><span>발급받은 이용 코드 인증 (최대 3대 기기)</span></div>
         <div class="license-input-row">
-          <input type="text" class="diary-input" id="license-key-input" placeholder="발급받은 이용 코드 입력" />
+          <input type="text" class="diary-input" id="license-key-input" placeholder="예: YBANALOG-... / YBPNG-... / YBLAYOUT-... / YBVAULT-..." />
           <button type="button" class="btn btn-primary btn-sm" id="btn-verify-polar-key" data-verify-key>인증</button>
         </div>
 
         <div class="store-footer-bar">
-          <span style="font-size:11.5px;color:var(--ink-muted)">현재 통신판매업 신고 준비 중으로 결제를 받지 않습니다 (청구 0원 · 문의 010-6385-9553).</span>
+          <span style="font-size:11.5px;color:var(--ink-muted)">
+            ${
+              domesticLive
+                ? `자동결제 없음 · 미사용 7일 100% 환불 · 문의 ${BILLING_CONFIG.supportPhone}`
+                : `통신판매업 신고 준비 중으로 현재 결제를 받지 않습니다 (청구 0원 · 문의 ${BILLING_CONFIG.supportPhone}).`
+            }
+            · <a href="${BILLING_CONFIG.ipNoticeUrl}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">특허·저작권 고지</a>
+          </span>
           <button type="button" class="link-btn danger-link" data-reset-all>이 기기 인증 초기화</button>
         </div>
       </div>
@@ -555,41 +579,27 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
     backdrop.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
 
-    backdrop.querySelectorAll('[data-buy]').forEach((btn) => {
+    backdrop.querySelectorAll('[data-buy-domestic]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (!isPaymentsEnabled()) {
+        if (!isDomesticPaymentsEnabled()) {
           showToast('통신판매업 신고 진행 중으로 현재 결제를 받지 않습니다. 기본 기능은 무료로 이용하실 수 있으며 청구된 금액은 없습니다.');
           return;
         }
-        const pid = btn.dataset.buy;
-        const opened = startProductCheckout(pid);
-        if (!opened) {
-          showToast('정식 결제 준비 중입니다. 청구된 금액은 없습니다. (문의 010-6385-9553)');
+        const pid = btn.dataset.buyDomestic;
+        const opened = startProductCheckout(pid, 'domestic');
+        if (opened) {
+          showToast('컴퍼스에이아이 공식 스토어 결제창을 열었습니다. 발급된 이용 코드를 아래에 입력해 주세요.');
         }
       });
     });
 
-    backdrop.querySelectorAll('[data-demo]').forEach((btn) => {
+    backdrop.querySelectorAll('[data-buy-global]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const pid = btn.dataset.demo;
-        const prod = PRODUCTS.find((x) => x.id === pid);
-        activateProduct(pid, { method: 'demo', licenseKey: prod.demoKey });
-        refreshEntitlementState();
-        renderStoreContent();
-        render();
-        showToast(`${prod.shortName} 체험 모드가 열렸어요 ✦`);
-      });
-    });
-
-    backdrop.querySelectorAll('[data-revoke]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pid = btn.dataset.revoke;
-        const prod = PRODUCTS.find((x) => x.id === pid);
-        revokeProduct(pid);
-        refreshEntitlementState();
-        renderStoreContent();
-        render();
-        showToast(`${prod.shortName} 잠금 상태로 전환했어요.`);
+        const pid = btn.dataset.buyGlobal;
+        const opened = startProductCheckout(pid, 'global');
+        if (opened) {
+          showToast('Polar.sh 해외 결제창을 열었습니다. 이메일로 받은 라이선스 키를 아래에 입력해 주세요.');
+        }
       });
     });
 
@@ -599,7 +609,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
       if (!verifyBtn || verifyBtn.disabled) return;
       const rawKey = keyInput?.value || '';
       if (!rawKey.trim()) {
-        showToast('라이선스 키를 입력해 주세요.');
+        showToast('이용 코드 또는 라이선스 키를 입력해 주세요.');
         keyInput?.focus();
         return;
       }
@@ -611,7 +621,8 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
         refreshEntitlementState();
         renderStoreContent();
         render();
-        showToast(`이용 코드 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`);
+        const devSuffix = res.devicesUsed ? ` (등록 기기 ${res.devicesUsed}/${res.maxDevices || 3}대)` : '';
+        showToast(`서버 인증 완료! '${prod?.name}'이(가) 활성화되었습니다${devSuffix} ✦`);
       } catch (err) {
         showToast(err.message || '라이선스 인증에 실패했습니다.');
         verifyBtn.disabled = false;
@@ -623,20 +634,12 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
       if (e.key === 'Enter') runVerify();
     });
 
-    backdrop.querySelector('[data-demo-all]')?.addEventListener('click', () => {
-      activateAllProductsForDemo();
-      refreshEntitlementState();
-      renderStoreContent();
-      render();
-      showToast('특허 A·B·C + 여백 플러스 전체 4개 상품이 체험 활성화되었어요 ✦');
-    });
-
     backdrop.querySelector('[data-reset-all]')?.addEventListener('click', () => {
       resetAllEntitlements();
       refreshEntitlementState();
       renderStoreContent();
       render();
-      showToast('모든 상품을 무료(잠금) 상태로 초기화했어요.');
+      showToast('이 기기에 저장된 인증 정보를 초기화했어요.');
     });
   };
 
@@ -729,9 +732,7 @@ function setupPwa() {
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((err) => {
-      console.warn('Service Worker registration skipped:', err);
-    });
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   }
 }
 
@@ -756,10 +757,28 @@ async function bootstrap() {
   }
   render();
 
-  // 통신판매업 신고 전 결제 복귀 파라미터 비활성화
+  // 결제 복귀 파라미터 정리 (URL 파라미터만으로 잠금 해제하지 않음)
   if (params.get('polar_paid') === '1') {
+    if (isGlobalPaymentsEnabled()) {
+      const prodId = params.get('product') || 'patent-a';
+      openStoreModal(
+        prodId,
+        'Polar 결제가 완료되었습니다. 이메일 또는 결제 완료 화면에서 받은 라이선스 키를 아래에 입력해 주세요.'
+      );
+    }
     window.history.replaceState({}, '', window.location.pathname);
   }
+
+  // 온라인 상태일 때 서버 발급 증빙(proofToken) 무결성·환불 여부 백그라운드 재검증
+  revalidateStoredEntitlements()
+    .then((res) => {
+      if (res.revoked && res.revoked.length > 0) {
+        refreshEntitlementState();
+        render();
+        showToast('취소되었거나 유효하지 않은 이용권이 있어 권한을 갱신했습니다.');
+      }
+    })
+    .catch(() => {});
 }
 
 bootstrap();

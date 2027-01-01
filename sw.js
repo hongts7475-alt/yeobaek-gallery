@@ -1,22 +1,11 @@
-// 여백 (YEOBAEK) Service Worker — Offline-capable PWA caching with relative subpath support
-const CACHE_NAME = 'yeobaek-pwa-v7';
+// 여백 (YEOBAEK) Service Worker v8 — Vite 번들 호환 + 라이선스 API 캐시 우회
+const CACHE_NAME = 'yeobaek-pwa-v8';
 
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './src/main.js',
-  './src/polarConfig.js',
-  './src/billing.js',
-  './src/patentEngine.js',
-  './src/db.js',
-  './src/presets.js',
-  './src/icons.js',
-  './src/renderer.js',
-  './src/views/gallery.js',
-  './src/views/editor.js',
-  './src/views/camera.js',
-  './src/styles/app.css',
+/*__VITE_ASSETS__*/
   './public/samples/jeju-sunset.jpg',
   './public/samples/kyoto-alley.jpg',
   './public/samples/cafe-morning.jpg',
@@ -51,7 +40,16 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Cache-first for fonts and sample/icon images
+  // 라이선스 인증·결제 외부 API는 절대 캐시하지 않음
+  if (
+    url.hostname.includes('compass-ai.biz') ||
+    url.hostname.includes('polar.sh') ||
+    url.pathname.startsWith('/api/')
+  ) {
+    return;
+  }
+
+  // 폰트 및 정적 이미지: Cache-first
   if (
     url.origin.includes('fonts.googleapis.com') ||
     url.origin.includes('fonts.gstatic.com') ||
@@ -74,7 +72,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for app shell (fresh updates when online, instant offline fallback)
+  // 앱 셸(HTML·번들 JS·CSS): Network-first + 오프라인 폴백
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)
