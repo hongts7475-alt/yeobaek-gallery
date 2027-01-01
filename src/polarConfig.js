@@ -1,26 +1,27 @@
-// Polar.sh 실결제 & 실시간 라이선스 키 연동 설정 (Live)
+// 여백 (YEOBAEK) 원화 정찰가 & 결제 게이트 설정
+// [법무 준수] 서귀포시청 통신판매업 신고 완료 전까지 실결제를 전면 차단합니다.
 export const POLAR_CONFIG = {
+  paymentsEnabled: false,
   sandbox: false,
 
-  // Polar Organization ID (공개 식별자)
-  organizationId: '4e855906-2a79-4e3c-ae1b-4d2fc94cad7a',
+  // 통신판매업 신고 완료 후 결제 연동 시 활성화
+  organizationId: '',
 
-  // 상품별 Polar Checkout Link (라이선스 키는 YEOBAEK-PATA/PATB/PATC/PLUS prefix로 자동 매핑)
   products: {
     'patent-a': {
-      checkoutUrl: 'https://buy.polar.sh/polar_cl_6tYCE3Locz7zfEp147hBeLic3hPBCJhOIyCTK2golSm',
+      checkoutUrl: '',
       benefitId: '',
     },
     'patent-b': {
-      checkoutUrl: 'https://buy.polar.sh/polar_cl_NogL3x6ALNJHKpQssx1c7hkvCJDRymltLDGaf2ELCH5',
+      checkoutUrl: '',
       benefitId: '',
     },
     'patent-c': {
-      checkoutUrl: 'https://buy.polar.sh/polar_cl_2ya2bNHX0ArazgXAm5Ahk1FuSPQwU8B2DZp5J3Zk2cg',
+      checkoutUrl: '',
       benefitId: '',
     },
     plus: {
-      checkoutUrl: 'https://buy.polar.sh/polar_cl_1tUYZk1mBvBwxGpmZD9wZt2dOQZr0ujijUePs1alfhq',
+      checkoutUrl: '',
       benefitId: '',
     },
   },

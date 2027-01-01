@@ -1,9 +1,9 @@
-// Modular Store, Individual Product Entitlements & Real Polar.sh License API Client
-// Products:
-// 1. patent-a : [특허 A] 살아있는 Smart PNG 결합 엔진 ₩9,900 ($7.99)
-// 2. patent-b : [특허 B] 여백·색감 자동 배치 엔진 ₩9,900 ($7.99)
-// 3. patent-c : [특허 C] 암호화·무결성 서명 볼트 ₩9,900 ($7.99)
-// 4. plus     : 여백 플러스 (꾸미기 팩) ₩3,900 ($3.99, 정가 ₩5,900)
+// Modular Store & Individual Product Entitlements (원화 정찰가 · 통신판매업 신고 전 결제 차단)
+// Products (부가세 포함 · 1회 단건 · 자동결제 없음):
+// 1. patent-a : [특허 A] 살아있는 Smart PNG 결합 엔진 9,900원
+// 2. patent-b : [특허 B] 여백·색감 자동 배치 엔진 9,900원
+// 3. patent-c : [특허 C] 암호화·무결성 서명 볼트 9,900원
+// 4. plus     : 여백 플러스 (Analog Pack) 4,900원
 
 import { POLAR_CONFIG } from './polarConfig.js';
 
@@ -18,7 +18,6 @@ export const PRODUCTS = [
     name: '살아있는 Smart PNG 결합 엔진',
     shortName: 'Smart PNG (A)',
     priceKrw: 9900,
-    priceUsd: '$7.99',
     tagline: '표준 PNG 파일 안에 원본 사진과 텍스트·스티커 레이어를 바이너리 내장',
     keyPrefix: 'YEOBAEK-PATA-',
     demoKey: 'YEOBAEK-PATA-2026',
@@ -35,7 +34,6 @@ export const PRODUCTS = [
     name: '여백·색감 자동 배치 엔진',
     shortName: '자동 배치 (B)',
     priceKrw: 9900,
-    priceUsd: '$7.99',
     tagline: '사진의 주조색·색온도·피사체 밀도를 분석해 최적 여백과 스타일 자동 결합',
     keyPrefix: 'YEOBAEK-PATB-',
     demoKey: 'YEOBAEK-PATB-2026',
@@ -52,7 +50,6 @@ export const PRODUCTS = [
     name: '암호화·무결성 서명 볼트',
     shortName: '암호화 볼트 (C)',
     priceKrw: 9900,
-    priceUsd: '$7.99',
     tagline: '사진+텍스트 원본 증명(SHA-256) 및 비밀번호 잠금 비밀 일기(AES-256)',
     keyPrefix: 'YEOBAEK-PATC-',
     demoKey: 'YEOBAEK-PATC-2026',
@@ -68,9 +65,7 @@ export const PRODUCTS = [
     badge: '감성 꾸미기 팩',
     name: '여백 플러스 (꾸미기 에셋 전체)',
     shortName: '여백 플러스',
-    regularPriceKrw: 5900,
-    priceKrw: 3900,
-    priceUsd: '$3.99',
+    priceKrw: 4900,
     tagline: '모든 프레임·배경·폰트·스티커·필름 톤 + 2x 초고화질 무워터마크 저장',
     keyPrefix: 'YEOBAEK-PLUS-',
     demoKey: 'YEOBAEK-OPEN-2026',
@@ -106,8 +101,12 @@ export const FREE_ALLOW = {
   film: new Set(['original', 'kodak-warm']),
 };
 
+export function isPaymentsEnabled() {
+  return Boolean(POLAR_CONFIG.paymentsEnabled);
+}
+
 export function isPolarConfigured() {
-  return Boolean(POLAR_CONFIG.organizationId && POLAR_CONFIG.organizationId.trim());
+  return Boolean(POLAR_CONFIG.paymentsEnabled && POLAR_CONFIG.organizationId && POLAR_CONFIG.organizationId.trim());
 }
 
 export function getPolarApiBase() {
@@ -119,6 +118,7 @@ export function getProduct(productId) {
 }
 
 export function getProductCheckoutUrl(productId) {
+  if (!POLAR_CONFIG.paymentsEnabled) return '';
   return POLAR_CONFIG.products?.[productId]?.checkoutUrl?.trim() || '';
 }
 
@@ -265,7 +265,7 @@ export async function verifyAndActivateLicenseKey(rawInput, fallbackProductId = 
       activateProduct(inferred, { method: 'demo-key', licenseKey: normalized });
       return { productId: inferred, provider: 'demo', displayKey: normalized };
     }
-    throw new Error('데모 테스트 키를 입력하거나 Polar Organization ID를 설정해 주세요. (예: YEOBAEK-PATA-2026)');
+    throw new Error('유효한 체험·이용 코드를 입력해 주세요. (예: YEOBAEK-PATA-2026)');
   }
 
   // Live Polar.sh Customer Portal API verification (no backend server required!)
@@ -338,6 +338,9 @@ export async function verifyAndActivateLicenseKey(rawInput, fallbackProductId = 
 }
 
 export function startProductCheckout(productId) {
+  if (!POLAR_CONFIG.paymentsEnabled) {
+    return false;
+  }
   const url = getProductCheckoutUrl(productId);
   if (url) {
     window.open(url, '_blank', 'noopener,noreferrer');

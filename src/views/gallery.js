@@ -203,7 +203,7 @@ export function renderGalleryView(container, state, actions) {
       <footer class="gallery-footer">
         <span>여백 YEOBAEK · 사진 원본(RAW)과 텍스트·배경·스티커 레이어를 하나로 비파괴 보관합니다.</span>
         <div class="footer-links">
-          <button class="link-btn" data-action="open-store">✦ 특허 모듈 스토어 (A·B·C 각 ₩9,900)</button>
+          <button class="link-btn" data-action="open-store">✦ 확장 팩 원화 정찰가 안내 (4,900원 · 9,900원)</button>
           <span>·</span>
           ${
             !pwaIsStandalone
@@ -428,7 +428,7 @@ function renderDetailModal(m, album, compareOriginal, isPro, hasPatentA, decrypt
             </button>
             <button class="btn btn-pro btn-full" data-action="export-smart-png" title="PNG 파일 내부에 원본과 레이어를 바이너리 결합">
               <span class="ico">${icons.layers}</span>
-              <span>살아있는 Smart PNG 저장 ${hasPatentA ? '✦' : '<em class="inline-pro">특허 A · ₩9,900</em>'}</span>
+              <span>살아있는 Smart PNG 저장 ${hasPatentA ? '✦' : '<em class="inline-pro">특허 A · 9,900원</em>'}</span>
             </button>
             <div class="detail-action-row">
               <button class="btn btn-soft" data-action="export-png">

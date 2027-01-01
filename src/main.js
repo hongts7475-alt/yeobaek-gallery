@@ -7,6 +7,7 @@ import {
   getProductCheckoutUrl,
   hasProduct,
   isFeatureLocked,
+  isPaymentsEnabled,
   isPolarConfigured,
   isProUser,
   resetAllEntitlements,
@@ -298,7 +299,7 @@ function render() {
       onOpenStore: (productId, reason) => openStoreModal(productId, reason),
       onExportSmartPng: async (draft) => {
         if (!hasProduct('patent-a')) {
-          openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · ₩9,900)');
+          openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · 9,900원)');
           return;
         }
         showToast('특허 A: 레이어가 내장된 Smart PNG를 인코딩 중...');
@@ -403,7 +404,7 @@ function render() {
     },
     onExportSmartPng: async (memory) => {
       if (!hasProduct('patent-a')) {
-        openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · ₩9,900)');
+        openStoreModal('patent-a', '살아있는 Smart PNG 저장 (특허 A · 9,900원)');
         return;
       }
       showToast('특허 A: PNG 내부에 원본과 레이어를 바이너리 결합 중...');
@@ -469,7 +470,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop paywall-backdrop';
-  const polarLive = isPolarConfigured();
+  const paymentsLive = isPaymentsEnabled() && isPolarConfigured();
 
   const renderStoreContent = () => {
     const owned = new Set(getOwnedProductIds());
@@ -482,7 +483,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
       <div class="mini-modal store-modal">
         <div class="paywall-head">
           <div>
-            <div class="paywall-badge">${polarLive ? '✦ POLAR.SH 실시간 결제 연동됨' : '✦ YEOBAEK STORE · Polar.sh 연동 대기(데모 모드)'}</div>
+            <div class="paywall-badge">${paymentsLive ? '✦ 여백 (YEOBAEK) 원화 정찰가 스토어' : '✦ 원화 정찰가 안내 · 통신판매업 신고 준비 중'}</div>
             <h3 style="margin:6px 0 0">여백 특허 모듈 & 플러스 스토어</h3>
           </div>
           <button type="button" class="icon-btn" data-close aria-label="닫기">×</button>
@@ -491,7 +492,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
         ${
           triggerReason
             ? `<p class="paywall-reason"><strong>${triggerReason}</strong></p>`
-            : `<p class="mini-modal-sub">필요한 특허 기능만 골라 개별로 평생 소장하세요. (특허 A·B·C 각 ₩9,900 · Polar.sh 안전 결제)</p>`
+            : `<p class="mini-modal-sub">기본 기능은 평생 무료입니다. 현재 서귀포시청 통신판매업 신고 진행 중으로 유료 결제를 받지 않으며, 정식 신고 완료 후 원화 정찰가(여백 플러스 4,900원 · 특허 A·B·C 각 9,900원, VAT 포함 · 자동결제 없음)로 개시됩니다.</p>`
         }
 
         <div class="store-grid">
@@ -510,9 +511,8 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
                   <p class="store-card-tagline">${p.tagline}</p>
 
                   <div class="store-price-row">
-                    ${p.regularPriceKrw ? `<span class="price-strike">₩${p.regularPriceKrw.toLocaleString()}</span>` : ''}
-                    <strong class="store-price">₩${p.priceKrw.toLocaleString()}</strong>
-                    <span class="price-once">평생 소장 (${p.priceUsd})</span>
+                    <strong class="store-price">${p.priceKrw.toLocaleString()}원</strong>
+                    <span class="price-once">1회 영구 소장 · VAT 포함</span>
                   </div>
 
                   <ul class="perk-list compact">
@@ -528,16 +528,9 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
                           </button>
                         `
                         : `
-                          <button type="button" class="btn btn-primary btn-sm btn-full" data-buy="${p.id}">
-                            ${hasLink ? `Polar로 ${p.priceUsd} (₩${p.priceKrw.toLocaleString()}) 결제` : `₩${p.priceKrw.toLocaleString()} 구매하기`}
+                          <button type="button" class="btn btn-soft btn-sm btn-full" data-buy="${p.id}">
+                            ${paymentsLive && hasLink ? `${p.priceKrw.toLocaleString()}원 이용권 안내` : '정식 결제 준비 중 (통신판매업 신고 후 개시)'}
                           </button>
-                          ${
-                            !polarLive
-                              ? `<button type="button" class="btn btn-soft btn-sm btn-full" data-demo="${p.id}">
-                                   데모 체험 열기 (${p.demoKey})
-                                 </button>`
-                              : ''
-                          }
                         `
                     }
                   </div>
@@ -547,27 +540,16 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
             .join('')}
         </div>
 
-        <div class="license-divider"><span>${polarLive ? 'Polar 결제 후 받은 라이선스 키 입력' : 'Polar 라이선스 키 (또는 데모 키) 인증'}</span></div>
+        <div class="license-divider"><span>보유 중인 체험 · 이용 코드 입력</span></div>
         <div class="license-input-row">
-          <input type="text" class="diary-input" id="license-key-input" placeholder="${polarLive ? 'Polar 이메일/완료 화면의 라이선스 키 붙여넣기' : '예: YEOBAEK-PATA-2026 / PATB / PATC / OPEN'}" />
+          <input type="text" class="diary-input" id="license-key-input" placeholder="발급받은 이용 코드 입력" />
           <button type="button" class="btn btn-primary btn-sm" id="btn-verify-polar-key" data-verify-key>인증</button>
         </div>
 
-        ${
-          !polarLive
-            ? `
-              <div class="store-footer-bar">
-                <button type="button" class="link-btn" data-demo-all>테스트: 전체 4개 상품 한 번에 열기</button>
-                <button type="button" class="link-btn danger-link" data-reset-all>모두 무료 상태로 초기화</button>
-              </div>
-            `
-            : `
-              <div class="store-footer-bar">
-                <span style="font-size:11.5px;color:var(--ink-muted)">결제는 Polar.sh(Merchant of Record)를 통해 안전하게 처리됩니다.</span>
-                <button type="button" class="link-btn danger-link" data-reset-all>이 기기 인증 초기화</button>
-              </div>
-            `
-        }
+        <div class="store-footer-bar">
+          <span style="font-size:11.5px;color:var(--ink-muted)">현재 통신판매업 신고 준비 중으로 결제를 받지 않습니다 (청구 0원 · 문의 010-6385-9553).</span>
+          <button type="button" class="link-btn danger-link" data-reset-all>이 기기 인증 초기화</button>
+        </div>
       </div>
     `;
 
@@ -575,18 +557,15 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
 
     backdrop.querySelectorAll('[data-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const pid = btn.dataset.buy;
-        const prod = PRODUCTS.find((x) => x.id === pid);
-        const opened = startProductCheckout(pid);
-        if (opened) {
-          showToast(`Polar 결제창을 열었어요. 결제 후 발급된 키를 아래에 입력해 주세요!`);
+        if (!isPaymentsEnabled()) {
+          showToast('통신판매업 신고 진행 중으로 현재 결제를 받지 않습니다. 기본 기능은 무료로 이용하실 수 있으며 청구된 금액은 없습니다.');
           return;
         }
-        activateProduct(pid, { method: 'checkout-preview' });
-        refreshEntitlementState();
-        renderStoreContent();
-        render();
-        showToast(`[Polar 연결 전 프리뷰] ${prod.name} 활성화 완료 ✦ (polarConfig.js에 링크 입력 시 실결제 전환)`);
+        const pid = btn.dataset.buy;
+        const opened = startProductCheckout(pid);
+        if (!opened) {
+          showToast('정식 결제 준비 중입니다. 청구된 금액은 없습니다. (문의 010-6385-9553)');
+        }
       });
     });
 
@@ -632,11 +611,7 @@ function openStoreModal(focusProductId = 'patent-a', triggerReason = '') {
         refreshEntitlementState();
         renderStoreContent();
         render();
-        showToast(
-          res.provider === 'polar'
-            ? `Polar 실시간 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`
-            : `라이선스 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`
-        );
+        showToast(`이용 코드 인증 완료! '${prod?.name}'이(가) 활성화되었습니다 ✦`);
       } catch (err) {
         showToast(err.message || '라이선스 인증에 실패했습니다.');
         verifyBtn.disabled = false;
@@ -781,13 +756,8 @@ async function bootstrap() {
   }
   render();
 
-  // Auto-open Store modal when returning from Polar Checkout Success URL (?polar_paid=1&product=patent-a)
+  // 통신판매업 신고 전 결제 복귀 파라미터 비활성화
   if (params.get('polar_paid') === '1') {
-    const prodId = params.get('product') || 'patent-a';
-    openStoreModal(
-      prodId,
-      'Polar 결제가 완료되었습니다! 이메일 또는 결제 완료 화면에서 받은 라이선스 키를 아래에 입력해 주세요.'
-    );
     window.history.replaceState({}, '', window.location.pathname);
   }
 }
