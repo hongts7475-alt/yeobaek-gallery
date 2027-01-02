@@ -31,6 +31,7 @@ import {
 } from './patentEngine.js';
 import { BILLING_CONFIG } from './polarConfig.js';
 import { getDefaultEditState } from './presets.js';
+import { initI18n, t } from './i18n.js';
 import { exportMemoryPng, exportSmartPatentPng, renderMemoryPreview } from './renderer.js';
 import { mountCameraView } from './views/camera.js';
 import { mountEditorView } from './views/editor.js';
@@ -65,7 +66,7 @@ function showToast(message) {
   if (!toastRoot) return;
   const el = document.createElement('div');
   el.className = 'toast-item';
-  el.textContent = message;
+  el.textContent = t(message);
   toastRoot.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => {
@@ -436,7 +437,7 @@ function render() {
       render();
     },
     onDeleteMemory: async (id) => {
-      const ok = window.confirm('이 추억을 갤러리에서 삭제할까요?');
+      const ok = window.confirm(t('이 추억을 갤러리에서 삭제할까요?'));
       if (!ok) return;
       await deleteMemory(id);
       state.memories = await getAllMemories();
@@ -737,6 +738,7 @@ function setupPwa() {
 }
 
 async function bootstrap() {
+  initI18n();
   setupPwa();
   root.innerHTML = `
     <div class="boot-screen">

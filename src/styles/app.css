@@ -2193,3 +2193,24 @@ button {
     overflow: hidden;
   }
 }
+
+/* 5-Language Switcher (Patent #8) */
+.yb-lang-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 28, 46, 0.28);
+  background: rgba(255, 252, 247, 0.92);
+  color: #2b211c;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.yb-lang-select:hover,
+.yb-lang-select:focus {
+  border-color: #781c2e;
+  outline: none;
+}

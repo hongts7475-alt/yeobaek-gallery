@@ -1,5 +1,5 @@
-// 여백 (YEOBAEK) Service Worker v8 — Vite 번들 호환 + 라이선스 API 캐시 우회
-const CACHE_NAME = 'yeobaek-pwa-v8';
+// 여백 (YEOBAEK) Service Worker v9 — 5개국어 지원 + Vite 번들 호환 + 라이선스 API 캐시 우회
+const CACHE_NAME = 'yeobaek-pwa-v9';
 
 const APP_SHELL = [
   './',
